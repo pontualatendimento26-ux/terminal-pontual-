@@ -739,7 +739,30 @@ async function gavetaAgenteRh() {
   gaveta('rh', topo(), el('h2', { textContent: 'Agente RH' }), el('p', { className: 'frase', textContent: sobre }), el('p', { className: 'nota', textContent: 'Conferindo a ligação com a IA Pontual…' }));
   let r = null, erro = '';
   try { r = await api('GET', '/rh'); } catch (e) { erro = e.message; }
+  // O banco de questões que a Central de RH envia. Fica à parte da base de conhecimento (tem gabarito).
+  let q = null;
+  try { q = await api('GET', '/rh/questions'); } catch { /* a seção avisa */ }
   if (E.gaveta !== 'rh') return;
+  const TIPO_QUESTAO = { multiple_choice: 'Múltipla escolha', written: 'Escrita' };
+  const abrirQuestao = (x) => {
+    $('texto-titulo').textContent = `Questão · ${x.competence}`;
+    $('texto-sub').textContent = `${TIPO_QUESTAO[x.type] || x.type} · peso ${x.weight} · ${x.active ? 'ativa' : `inativa${x.inactiveReason ? ` (${x.inactiveReason})` : ''}`} · enviada por ${x.updatedBy || 'Central de RH'}`;
+    $('texto-corpo').textContent = [x.statement, ...(x.alternatives.length ? ['', ...x.alternatives.map((a) => `${a.id === x.answer ? '✔' : ' '} ${a.id}) ${a.text}`), '', `Gabarito: ${x.answer}`] : [])].join('\n');
+    $('dlg-texto').showModal();
+  };
+  const linhaQuestao = (x) => {
+    const l = el('div', { title: 'Abrir a questão' }, el('i', { className: 'ponto', style: `--c:${MAPA_CORES.agente}` }),
+      el('span', { className: 'nome', textContent: `${x.competence}: ${x.statement.length > 90 ? `${x.statement.slice(0, 90)}…` : x.statement}` }),
+      selo(`${x.active ? 'active' : 'disabled'} liso`, x.active ? TIPO_QUESTAO[x.type] || x.type : 'Inativa'));
+    l.style.cursor = 'pointer'; l.onclick = () => abrirQuestao(x);
+    return l;
+  };
+  const questoes = secao(q ? `Banco de questões (${mil(q.total)})` : 'Banco de questões',
+    el('p', { className: 'frase', textContent: 'Enviadas pela Central de RH, que é onde elas são cadastradas e alteradas. Aqui é só leitura.' }),
+    !q ? el('p', { className: 'erro', textContent: 'As questões não puderam ser lidas agora.' })
+      : q.total ? el('div', { className: 'lista-simples' }, ...q.questions.map(linhaQuestao))
+        : el('p', { className: 'nota', textContent: 'Nenhuma questão recebida ainda.' }),
+    el('p', { className: 'nota', textContent: 'As questões têm gabarito e por isso ficam separadas da base de conhecimento: a assistente das atendentes, o cliente simulado e a análise não leem este banco.' }));
   const ver = botao('Abrir a atendente ideal', 'abrir', 'btn mini'); ver.onclick = () => verNoMapa('a:ideal');
   const caso = botao('Ver um caso anônimo', 'abrir'); caso.disabled = !r || !r.cases; caso.title = 'Abre o atendimento mais recente como o agente o recebe: sem nome, CPF, telefone nem contrato.';
   caso.onclick = () => agir(caso, async () => {
@@ -761,6 +784,7 @@ async function gavetaAgenteRh() {
       el('p', { className: 'nota', textContent: 'Os casos são as conversas do CRM dos últimos 30 dias e chegam ao agente sem nome, CPF, telefone nem número de contrato. Conhecimento marcado como "só para atendentes" (logins e senhas) não passa.' }))
       : el('p', { className: 'erro', textContent: `A ligação com a IA Pontual não respondeu: ${erro}` }),
     el('div', { className: 'botoes' }, ver, caso),
+    questoes,
     secao('O que ele tem', el('div', { className: 'lista-simples' },
       linha('Ligação com a Central (api)', r ? 'Funcionando' : 'Sem resposta', r ? 'active' : 'error'),
       linha('Atendente ideal (soma dos pontos fortes)', pronta ? 'Pronta' : 'Aguardando perfis', pronta ? 'active' : 'pending'),

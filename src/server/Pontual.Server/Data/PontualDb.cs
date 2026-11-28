@@ -33,6 +33,7 @@ public sealed class PontualDb(DbContextOptions<PontualDb> options) : DbContext(o
     public DbSet<ManualVersion> ManualVersions => Set<ManualVersion>();
     public DbSet<RhApiKey> RhApiKeys => Set<RhApiKey>();
     public DbSet<CrmOutcome> CrmOutcomes => Set<CrmOutcome>();
+    public DbSet<RhQuestion> RhQuestions => Set<RhQuestion>();
     public DbSet<WhatsAppCapture> WhatsAppCaptures => Set<WhatsAppCapture>();
     public DbSet<CoverageReply> CoverageReplies => Set<CoverageReply>();
     public DbSet<ScreenRecording> ScreenRecordings => Set<ScreenRecording>();

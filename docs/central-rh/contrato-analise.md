@@ -26,6 +26,8 @@ cliente P5.
   que chamam a IA" gastam saldo.
 - **Mão única.** A Central de RH consulta a Central Neural. A Central Neural
   nunca chama a de RH e nunca aprende com dado de RH (seção "Isolamento").
+  A única coisa que a Central de RH escreve aqui é o banco de questões do
+  Agente RH, que fica à parte e que a IA não lê.
 
 ## O que este contrato NÃO entrega
 
@@ -302,6 +304,55 @@ Limites: a versão 1 é o texto que já valia quando o histórico começou, em
 28/11/2026; as anteriores não foram guardadas, então `?at=` com data anterior
 responde `404`. "Quem aprovou" é quem salvou: não existe etapa separada de
 aprovação.
+
+## Banco de questões do Agente RH (escrita)
+
+É a **única escrita** que a chave da Central de RH faz na Central Neural.
+A Central de RH continua sendo onde a questão é cadastrada e alterada; ela
+envia cada mudança para cá, e a Central Neural mostra as questões na tela do
+Agente RH (só leitura, só superadministrador).
+
+As questões têm gabarito. Por isso ficam numa tabela à parte (`RhQuestions`),
+fora da base de conhecimento: a assistente das atendentes, o cliente simulado,
+a conferência de resposta e a análise não leem esse banco.
+
+| Rota | O que faz |
+|---|---|
+| `GET /rh/questions` | Lista. `?active=true` ou `false` filtra. |
+| `PUT /rh/questions/{id}` | Cria ou troca o conteúdo. O `id` é o uuid de `rh.questoes`: reenviar não duplica. |
+| `PATCH /rh/questions/{id}` | `{ "active": false, "reason": "…" }` inativa; `{ "active": true }` reativa. |
+
+Corpo do `PUT`:
+
+```json
+{
+  "competence": "produto",
+  "type": "multiple_choice",
+  "statement": "Na portabilidade, o que acontece com a parcela?",
+  "alternatives": [ { "id": "a", "text": "Pode aumentar" }, { "id": "b", "text": "Não pode aumentar" } ],
+  "answer": "b",
+  "weight": 2
+}
+```
+
+| Campo | Regra |
+|---|---|
+| `competence` | O `competencia_codigo` de `rh.questoes`. Obrigatório. |
+| `type` | `multiple_choice` (`multipla_escolha` de lá) ou `written` (`escrita`). |
+| `statement` | O enunciado. Até 4.000 caracteres. |
+| `alternatives`, `answer` | Só na múltipla escolha: 2 a 10 alternativas com `id` diferente, e `answer` é o `id` da certa. Na escrita não vão. |
+| `weight` | Maior que 0, até 100. Sem ele: 1 na criação, mantém na alteração. |
+| `active` | Opcional. Sem ele a questão nova nasce ativa e a existente mantém o estado. |
+
+A resposta das três rotas traz a questão inteira: os campos acima mais
+`inactiveReason`, `createdAt`, `updatedAt` e `updatedBy`. A lista vem em
+`{ "contract", "total", "questions": [...] }`.
+
+Não existe rota para apagar: questão inativa continua guardada. `404` no
+`PATCH` quer dizer que a questão ainda não foi enviada para cá.
+
+Fonte da verdade: `rh.questoes`, na Central de RH. O que está aqui é cópia
+para a tela. A Central Neural não usa as questões em nenhuma avaliação hoje.
 
 ## Rotas que chamam a IA (N6)
 

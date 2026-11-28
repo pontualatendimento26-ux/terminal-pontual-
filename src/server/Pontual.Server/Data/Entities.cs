@@ -593,6 +593,37 @@ public sealed class CrmOutcome
 }
 
 /// <summary>
+/// Uma questão do banco de questões do Agente RH, enviada pela Central de RH (o <see cref="Id"/> é o mesmo de lá).
+/// Fica à parte da base de conhecimento: tem gabarito, então a assistente das atendentes, o cliente simulado e a
+/// análise nunca leem esta tabela. Só as rotas <c>/api/v1/rh/questions</c> e a tela do Agente RH.
+/// </summary>
+public sealed class RhQuestion
+{
+    public Guid Id { get; set; }
+    /// <summary>O código da competência que a questão mede.</summary>
+    public string Competence { get; set; } = "";
+    /// <summary><see cref="RhQuestionKind"/>.</summary>
+    public string Kind { get; set; } = RhQuestionKind.Written;
+    public string Statement { get; set; } = "";
+    /// <summary>As alternativas da múltipla escolha, em JSON: [{"id":"a","text":"…"}]. Vazio na escrita.</summary>
+    public string AlternativesJson { get; set; } = "";
+    /// <summary>O id da alternativa certa; vazio na escrita.</summary>
+    public string Answer { get; set; } = "";
+    public double Weight { get; set; } = 1;
+    public bool Active { get; set; } = true;
+    public string InactiveReason { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+    public string UpdatedBy { get; set; } = "";
+}
+
+public static class RhQuestionKind
+{
+    public const string MultipleChoice = "multiple_choice";
+    public const string Written = "written";
+}
+
+/// <summary>
 /// Chave de API da Central de RH: vale só para as rotas <c>/api/v1/rh</c>. A chave em si aparece uma única vez,
 /// quando é criada; aqui fica só o resumo criptográfico dela.
 /// </summary>
