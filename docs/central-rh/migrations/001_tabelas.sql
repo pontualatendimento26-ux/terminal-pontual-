@@ -1,6 +1,7 @@
--- Central de RH · P1 · Tabelas do schema rh (versão 1, PROPOSTA aguardando aval do Paulo).
--- Rodar com a credencial do schema de RH (rh_app), nunca com a da operação:
---   psql -h localhost -U rh_app -d <banco> -v ON_ERROR_STOP=1 -f 001_tabelas.sql
+-- Central de RH · P1 · Tabelas do schema rh (versão 1; desenho aprovado pelo Paulo em 28/11/2026).
+-- Rodar como administrador do Postgres, depois do 000_schema_e_usuarios.sql (as tabelas nascem do rh_dono):
+--   psql -h localhost -U postgres -d <banco> -f 001_tabelas.sql
+-- Depois: 002_permissoes.sql.
 -- Pode rodar mais de uma vez: se a migration já foi aplicada, não faz nada.
 --
 -- Regras que este desenho cumpre:
@@ -11,6 +12,7 @@
 --   5. Dado de teste: coluna "ficticio" nas tabelas que recebem seed.
 
 \set ON_ERROR_STOP on
+SET ROLE rh_dono;
 SET search_path = rh;
 
 CREATE TABLE IF NOT EXISTS rh.migracoes (
@@ -148,7 +150,7 @@ CREATE TABLE rh.personas_cliente (
     id                uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
     codigo            text        NOT NULL UNIQUE,   -- ex.: "PC-01"
     cenario           text        NOT NULL DEFAULT '', -- ex.: desconfiado, apressado, margem comprometida
-    perfil            jsonb       NOT NULL DEFAULT '{}'::jsonb, -- do cliente SINTÉTICO: tipo de benefício, situação de margem, produto
+    perfil            jsonb       NOT NULL DEFAULT '{}'::jsonb, -- do cliente SINTÉTICO: faixa etária, tipo de benefício, situação de margem, produto (a regra 2 vale para candidata e atendente, não para o cliente inventado)
     temperamento      text        NOT NULL DEFAULT '',
     objecao_tipica    text        NOT NULL DEFAULT '',
     texto             text        NOT NULL DEFAULT '', -- a descrição que a operação revisa e edita
@@ -254,3 +256,4 @@ CREATE TABLE rh.auditoria (
 INSERT INTO rh.migracoes (numero, nome) VALUES (1, 'tabelas iniciais');
 COMMIT;
 \endif
+RESET ROLE;
