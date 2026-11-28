@@ -27,7 +27,7 @@ public static class NeuralEndpoints
     private sealed record LinkBody(Guid? From, Guid? To);
     private sealed record SuggestionBody(string? Title, string? Detail, string? ProposedContent, string? Bank, string? Category);
     private sealed record ApproveBody(string? CreateKind, Guid? ItemId, string? Title, string? Content, string? Bank, string? Category, string? Description);
-    private sealed record SettingsBody(bool? AutoAnalysis, bool? WhatsAppLearning, string? Manual);
+    private sealed record SettingsBody(bool? AutoAnalysis, bool? WhatsAppLearning, string? Manual, string? ManualNote = null);
 
     public static void Map(RouteGroupBuilder api)
     {
@@ -274,6 +274,9 @@ public static class NeuralEndpoints
             }
 
             setting.Value = manual;
+            // Cada texto diferente vira uma versão do manual (a Central de RH aponta a versão em cada persona).
+            await Pontual.Server.Rh.ManualHistory.RecordAsync(
+                db, manual, admin, body.ManualNote, context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime, ct);
             changes.Add(manual.Length > 0 ? "alterou o manual de comunicação da IA" : "apagou o manual de comunicação da IA");
         }
 
@@ -995,6 +998,7 @@ public static class NeuralEndpoints
     {
         var admin = context.Admin();
         context.Demand(Permission.UsageReadIndividual);
+        await CorpusGuard.DemandAsync(db, ct);
 
         int read = 0, conversations = 0, crm = 0, created = 0, updated = 0;
         var more = true;
@@ -1043,6 +1047,7 @@ public static class NeuralEndpoints
         HttpContext context, PontualDb db, IAssistantModel model, IConfiguration configuration, AuditWriter audit, TimeProvider time, CancellationToken ct)
     {
         var admin = RhAdmin(context);
+        await CorpusGuard.DemandAsync(db, ct);
         try
         {
             return Results.Ok(await IdealAttendant.RunAsync(db, model, configuration, audit, time, admin, ct));

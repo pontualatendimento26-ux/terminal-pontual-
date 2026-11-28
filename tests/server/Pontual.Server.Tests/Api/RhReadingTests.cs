@@ -96,6 +96,18 @@ public sealed class RhReadingTests
         Assert.Contains("[CPF]", readings[1].GetProperty("summary").GetString());
         Assert.DoesNotContain("529.982.247-25", all.GetRawText());
 
+        // O contrato vai escrito em cada resposta, e os nomes dos campos são os do contrato, não os do prompt da análise.
+        Assert.Equal("rh-analise/1", all.GetProperty("contract").GetString());
+        Assert.Equal("rh-analise/1", (await owner.GetAsync("/api/v1/rh").Json()).GetProperty("contract").GetString());
+        Assert.Equal(
+            ["at", "crmAnalyzed", "difficulties", "experience", "messagesAnalyzed", "model", "recommendations", "service", "strengths", "style", "summary", "topics", "whatsAppAnalyzed"],
+            readings[0].EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
+        Assert.DoesNotContain("pontos_fortes", all.GetRawText());
+        // A leitura da Joana foi gravada sem a maioria dos campos: eles vêm vazios, nunca faltando.
+        var joanaReading = Assert.Single((await owner.GetAsync($"/api/v1/rh/attendants/{joanaId}/behavior").Json()).GetProperty("readings").EnumerateArray());
+        Assert.Equal("", joanaReading.GetProperty("service").GetString());
+        Assert.Equal(0, joanaReading.GetProperty("difficulties").GetArrayLength());
+
         // Só o período pedido: a leitura antiga fica de fora; sem datas valem os últimos 30 dias.
         var last7 = await owner.GetAsync($"/api/v1/rh/attendants/{mariaId}/behavior?from={Day(today.AddDays(-7))}&to={Day(today)}").Json();
         Assert.Equal("intermediaria", Assert.Single(last7.GetProperty("readings").EnumerateArray()).GetProperty("experience").GetString());
@@ -106,6 +118,7 @@ public sealed class RhReadingTests
         var services = await owner.GetAsync($"/api/v1/rh/attendants/{mariaId}/services?from={Day(today.AddDays(-7))}&to={Day(today)}").Json();
         var item = Assert.Single(services.GetProperty("items").EnumerateArray());
         Assert.Equal(1, services.GetProperty("total").GetInt32());
+        Assert.Equal("rh-analise/1", services.GetProperty("contract").GetString());
         Assert.Equal(Day(recent), item.GetProperty("day").GetString());
         Assert.Equal(4, item.GetProperty("lines").GetInt32());
         Assert.Equal(2, item.GetProperty("attendantLines").GetInt32());
@@ -114,7 +127,7 @@ public sealed class RhReadingTests
 
         // Marcação de eficácia: a Central não tem esse dado, e a resposta diz isso em vez de inventar.
         Assert.False(services.GetProperty("efficacyAvailable").GetBoolean());
-        Assert.Contains("não registra o desfecho", services.GetProperty("efficacyNote").GetString());
+        Assert.Contains("ainda não conferiu no CRM", services.GetProperty("efficacyNote").GetString());
         Assert.Equal(JsonValueKind.Null, item.GetProperty("effective").ValueKind);
 
         // Nada de cliente na lista; o código abre o caso anônimo na rota que já existia.

@@ -51,7 +51,7 @@ public static partial class DbInitializer
             "TextSettings", "AssistantScripts", "AssistantProfiles", "AssistantMessages",
             "KnowledgeLinks", "KnowledgeSuggestions", "AssistantFeedback", "AttendantInsights", "WhatsAppCaptures", "CoverageReplies",
             "ChromeSites", "ChromeDeviceSites", "AppDecisions", "DeviceApps", "AssistantUsage", "ScreenRecordings", "CrmEvents", "CrmReplies",
-            "NexusConsultas", "SavedTexts", "StickyNotes", "AttendantInsightHistory",
+            "NexusConsultas", "SavedTexts", "StickyNotes", "AttendantInsightHistory", "ManualVersions", "RhApiKeys", "CrmOutcomes",
         ];
 
         foreach (var statement in Statements(db))
@@ -514,6 +514,7 @@ public static partial class DbInitializer
         await AddMissingColumnsAsync(db, "CrmEvents");
         await AddMissingColumnsAsync(db, "CrmReplies");
         await StartInsightHistoryAsync(db);
+        await Pontual.Server.Rh.ManualHistory.StartAsync(db, scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime);
         await SeedScriptsAsync(db, scope.ServiceProvider);
         await SeedSystemsAsync(db, scope.ServiceProvider);
         await ApplyAnswersAsync(db, scope.ServiceProvider);

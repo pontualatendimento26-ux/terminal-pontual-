@@ -572,6 +572,62 @@ public sealed class AttendantInsight
 }
 
 /// <summary>
+/// O desfecho de um atendimento do CRM: a etapa do cartão do cliente no funil ("Ganho", "Perdido"…) e quem conduziu.
+/// Não guarda nome nem telefone do cliente, e continua valendo depois que as mensagens do CRM são apagadas.
+/// </summary>
+public sealed class CrmOutcome
+{
+    /// <summary>ID da conversa no CRM.</summary>
+    public string ConversationId { get; set; } = "";
+    /// <summary>A etapa como o CRM escreve; vazio = sem cartão no funil ou ainda não informada.</summary>
+    public string Stage { get; set; } = "";
+    /// <summary>Quando a Central viu esta etapa pela primeira vez (não é a hora exata em que o CRM mudou).</summary>
+    public DateTime? StageSince { get; set; }
+    public DateTime CheckedAt { get; set; }
+    /// <summary>Nome, no CRM, de quem mais escreveu pela equipe na conversa.</summary>
+    public string Sender { get; set; } = "";
+    public DateTime FirstAt { get; set; }
+    public DateTime LastAt { get; set; }
+    public int ClientLines { get; set; }
+    public int TeamLines { get; set; }
+}
+
+/// <summary>
+/// Chave de API da Central de RH: vale só para as rotas <c>/api/v1/rh</c>. A chave em si aparece uma única vez,
+/// quando é criada; aqui fica só o resumo criptográfico dela.
+/// </summary>
+public sealed class RhApiKey
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+    public string KeyHash { get; set; } = "";
+    /// <summary>O começo da chave, para reconhecê-la na lista sem revelar o resto.</summary>
+    public string Prefix { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public string CreatedBy { get; set; } = "";
+    public DateTime? RevokedAt { get; set; }
+    public DateTime? LastUsedAt { get; set; }
+}
+
+/// <summary>
+/// Uma versão do manual de comportamento (o texto de <see cref="TextSetting.AssistantInstructions"/>): nasce cada vez
+/// que o texto é salvo diferente. É o critério de eficácia da Central de RH; cada persona aponta a versão que usou.
+/// </summary>
+public sealed class ManualVersion
+{
+    /// <summary>O número da versão.</summary>
+    public int Id { get; set; }
+    /// <summary>Quando passou a valer.</summary>
+    public DateTime At { get; set; }
+    public string Text { get; set; } = "";
+    /// <summary>O que mudou, nas palavras de quem salvou (pode vir vazio; a diferença entre versões é calculada).</summary>
+    public string Note { get; set; } = "";
+    public Guid? AdminId { get; set; }
+    /// <summary>Quem salvou o texto no painel, e com isso o aprovou. Vazio na versão que abriu o histórico.</summary>
+    public string ApprovedBy { get; set; } = "";
+}
+
+/// <summary>
 /// Histórico do perfil de atendimento: uma linha a cada análise, com o perfil como ficou naquele dia.
 /// O <see cref="AttendantInsight"/> guarda só o perfil atual; é por aqui que se consulta "como ela estava em tal período".
 /// </summary>
@@ -737,6 +793,8 @@ public static class UsageKind
     public const string Crm = "crm";
     public const string Analysis = "analise";
     public const string Other = "outro";
+    /// <summary>Pedidos da Central de RH (conferir resposta, reação de cliente, gerar personas).</summary>
+    public const string Rh = "rh";
 }
 
 /// <summary>

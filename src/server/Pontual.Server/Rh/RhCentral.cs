@@ -33,9 +33,18 @@ public sealed record RhBehavior(
 
 /// <summary>
 /// Um atendimento da atendente no período. <see cref="CaseId"/> abre o texto anônimo em <c>/rh/cases/{id}</c>.
-/// <see cref="Effective"/> fica nulo: a Central não registra desfecho nem marca atendimento eficaz.
+/// <see cref="Effective"/> vem da etapa do cartão do cliente no CRM (<see cref="Stage"/>): Ganho = verdadeiro,
+/// Perdido = falso, outra etapa, sem cartão ou ainda não conferido = nulo.
 /// </summary>
-public sealed record RhService(string CaseId, DateOnly Day, int Lines, int ClientLines, int AttendantLines, bool? Effective);
+public sealed record RhService(string CaseId, DateOnly Day, int Lines, int ClientLines, int AttendantLines, bool? Effective, string Stage);
+
+/// <summary>Um atendimento com o desfecho e quem conduziu. <see cref="AttendantId"/> nulo = quem conduziu não é atendente cadastrada na Central.</summary>
+public sealed record RhOutcome(string CaseId, string? AttendantId, string AttendantName, DateOnly Day, string Stage, bool? Effective, DateTime? StageSeenAt);
+
+/// <summary>A produção de uma atendente no período, contada pelos desfechos: quantos atendimentos, quantos fecharam, quantos se perderam.</summary>
+public sealed record RhProduction(string? AttendantId, string AttendantName, int Services, int Won, int Lost, int Open);
+
+public sealed record RhOutcomes(IReadOnlyList<RhOutcome> Items, int Total, IReadOnlyList<RhProduction> Production, DateTime? CheckedThrough);
 
 public sealed record RhServices(IReadOnlyList<RhService> Items, int Total, bool EfficacyAvailable, string EfficacyNote);
 
@@ -56,10 +65,18 @@ public interface IRhCentral
     /// <summary>Nulo = atendente não encontrada. As datas são dias de Brasília, as duas inclusive.</summary>
     Task<IReadOnlyList<RhBehavior>?> BehaviorAsync(string attendantId, DateOnly from, DateOnly to, CancellationToken ct);
     Task<RhServices?> ServicesAsync(string attendantId, DateOnly from, DateOnly to, int max, CancellationToken ct);
+    /// <summary><paramref name="result"/>: "won", "lost", "open" ou "all". O período vale pela última mensagem do atendimento.</summary>
+    Task<RhOutcomes> OutcomesAsync(DateOnly from, DateOnly to, string result, int max, CancellationToken ct);
 }
 
 public sealed class RhCentral(PontualDb db) : IRhCentral
 {
+    /// <summary>
+    /// A versão do contrato de saída da análise (docs/central-rh/contrato-analise.md). Campo novo não muda o número;
+    /// tirar, renomear ou mudar o sentido de um campo muda.
+    /// </summary>
+    public const string Contract = "rh-analise/1";
+
     /// <summary>Uma conversa só vira caso se o cliente e a equipe escreveram pelo menos isto cada um.</summary>
     public const int MinLinesEach = 2;
 
@@ -176,9 +193,12 @@ public sealed class RhCentral(PontualDb db) : IRhCentral
         return new RhCase(id, rows.Count, text.ToString().TrimEnd());
     }
 
-    /// <summary>Hoje a Central não sabe qual atendimento "fechou": não recebe desfecho do CRM nem do Nexus.</summary>
+    /// <summary>De onde vem o desfecho, dito em cada resposta para ninguém ler mais do que ele diz.</summary>
     public const string EfficacyNote =
-        "A Central não registra o desfecho do atendimento (venda fechada, proposta paga) nem marca atendimento eficaz. O campo effective vem nulo até existir uma fonte de desfecho.";
+        "O campo effective vem da etapa do cartão do cliente no funil do CRM: Ganho = true, Perdido = false; outra etapa, cliente sem cartão ou atendimento ainda não conferido = null. A etapa é marcada pela equipe no CRM. A Central não recebe o valor nem o pagamento da proposta.";
+
+    public const string NoEfficacyNote =
+        "A Central ainda não conferiu no CRM a etapa de nenhum atendimento (a ligação com o CRM pode estar desligada). O campo effective vem nulo.";
 
     private sealed record Person(string Id, string Name, string Folded, List<Guid> Devices);
 
@@ -307,10 +327,57 @@ public sealed class RhCentral(PontualDb db) : IRhCentral
 
         // Só as conversas que também existem como caso (cliente e equipe escreveram), para o código abrir em /rh/cases/{id}.
         var found = (await ConversationsAsync(ct)).Where(c => mine.ContainsKey(c.Id)).ToList();
-        var items = found.Take(Math.Clamp(max, 1, 500))
-            .Select(c => new RhService(CaseId(c.Id), DateOnly.FromDateTime(Local(c.First)), c.Client + c.Team, c.Client, mine[c.Id], null))
+        var shown = found.Take(Math.Clamp(max, 1, 500)).ToList();
+        var shownIds = shown.Select(c => c.Id).ToList();
+        var stages = await db.CrmOutcomes.AsNoTracking().Where(o => shownIds.Contains(o.ConversationId)).ToDictionaryAsync(o => o.ConversationId, o => o.Stage, ct);
+        var items = shown
+            .Select(c => new RhService(
+                CaseId(c.Id), DateOnly.FromDateTime(Local(c.First)), c.Client + c.Team, c.Client, mine[c.Id],
+                CrmOutcomes.Effective(stages.GetValueOrDefault(c.Id, "")), stages.GetValueOrDefault(c.Id, "")))
             .ToList();
-        return new RhServices(items, found.Count, false, EfficacyNote);
+        var available = await db.CrmOutcomes.AsNoTracking().AnyAsync(o => o.Stage != "", ct);
+        return new RhServices(items, found.Count, available, available ? EfficacyNote : NoEfficacyNote);
+    }
+
+    public async Task<RhOutcomes> OutcomesAsync(DateOnly from, DateOnly to, string result, int max, CancellationToken ct)
+    {
+        var (start, until) = Range(from, to);
+        var rows = await db.CrmOutcomes.AsNoTracking().Where(o => o.LastAt >= start && o.LastAt < until).OrderByDescending(o => o.LastAt).ToListAsync(ct);
+        var people = await PeopleAsync(ct);
+        var names = people.Select(p => (Id: p.Devices[0], Name: p.Folded)).ToList();
+        var owners = new Dictionary<string, Person?>(StringComparer.Ordinal);
+        Person? Owner(string sender)
+        {
+            if (!owners.TryGetValue(sender, out var person))
+            {
+                var device = sender.Length == 0 ? null : CrmLearning.OwnerOf(CrmAgent.Fold(sender), names);
+                owners[sender] = person = device is null ? null : people.First(p => p.Devices[0] == device);
+            }
+
+            return person;
+        }
+
+        var all = rows.Select(o => (Outcome: o, Person: Owner(o.Sender), Effective: CrmOutcomes.Effective(o.Stage))).ToList();
+        var production = all
+            .GroupBy(r => r.Person?.Id)
+            .Select(g => new RhProduction(
+                g.Key, g.First().Person?.Name ?? "", g.Count(), g.Count(r => r.Effective == true), g.Count(r => r.Effective == false), g.Count(r => r.Effective is null)))
+            .OrderBy(p => p.AttendantId is null).ThenBy(p => p.AttendantName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var wanted = all.Where(r => result switch
+        {
+            "won" => r.Effective == true,
+            "lost" => r.Effective == false,
+            "open" => r.Effective is null,
+            _ => true,
+        }).ToList();
+        var items = wanted.Take(Math.Clamp(max, 1, 1000))
+            .Select(r => new RhOutcome(
+                CaseId(r.Outcome.ConversationId), r.Person?.Id, r.Person?.Name ?? "", DateOnly.FromDateTime(Local(r.Outcome.LastAt)),
+                r.Outcome.Stage, r.Effective, r.Outcome.StageSince))
+            .ToList();
+        return new RhOutcomes(items, wanted.Count, production, rows.Count == 0 ? null : rows.Max(o => o.CheckedAt));
     }
 
     private static DateTime Local(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), AssistantPrompt.BrazilTime);

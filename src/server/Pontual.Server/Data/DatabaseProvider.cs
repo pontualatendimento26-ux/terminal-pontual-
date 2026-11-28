@@ -11,6 +11,6 @@ public static class DatabaseProvider
 
     public static string PostgresConnection(IConfiguration configuration) =>
         configuration["Database:Postgres"] is { Length: > 0 } connection
-            ? connection
+            ? CorpusGuard.Pin(connection)
             : throw new InvalidOperationException("Database:Provider é postgres, mas Database:Postgres (a conexão) está vazio.");
 }

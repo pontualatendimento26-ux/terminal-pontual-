@@ -469,6 +469,13 @@ public sealed class AnalysisWorker(IServiceProvider services, ILogger<AnalysisWo
         var configuration = scope.ServiceProvider.GetRequiredService<IConfiguration>();
         var now = time.GetUtcNow().UtcDateTime;
 
+        // Dado de RH nunca alimenta o aprendizado: se a conexão enxergar o schema de RH, nada é lido nesta rodada.
+        if (await CorpusGuard.SeesRhAsync(db, ct))
+        {
+            logger.LogError("Análise automática parada: a conexão da Central está enxergando o schema de RH do banco. Tire essa permissão do usuário da Central.");
+            return;
+        }
+
         // Conversa de WhatsApp que ficou velha na fila sai sem ser lida (análise desligada, ou sem chave).
         var limit = now - AssistantAnalysis.CaptureLife;
         var stale = await db.WhatsAppCaptures.Where(c => c.UpdatedAt < limit).ToListAsync(ct);

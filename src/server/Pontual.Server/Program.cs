@@ -60,11 +60,16 @@ builder.Services.AddSingleton<Pontual.Server.Assistant.IAssistantModel, Pontual.
 if (backgroundWork) { builder.Services.AddHostedService<Pontual.Server.Assistant.AnalysisWorker>(); }
 // Agente RH: a porta por onde ele lê a Central Neural (pontos fortes, conhecimento e casos anônimos).
 builder.Services.AddScoped<Pontual.Server.Rh.IRhCentral, Pontual.Server.Rh.RhCentral>();
+// O que a Central empresta à Central de RH chamando a IA (conferir resposta, reação de cliente, personas), com prazo.
+builder.Services.AddSingleton(Pontual.Server.Rh.RhAiOptions.Default);
+builder.Services.AddScoped<Pontual.Server.Rh.IRhAi, Pontual.Server.Rh.RhAi>();
 // Clientes do CRM: o webhook recebe as mensagens, o worker pede a resposta à IA, a Central Neural aprova e envia.
 builder.Services.AddSingleton<CrmQueue>();
 builder.Services.AddSingleton(services => new Pontual.Server.Assistant.CrmClient(services.GetRequiredService<TimeProvider>()));
 if (backgroundWork) { builder.Services.AddHostedService<CrmWorker>(); }
 if (backgroundWork) { builder.Services.AddHostedService<Pontual.Server.Assistant.CrmLostWorker>(); }
+// Desfecho dos atendimentos: a etapa do cartão de cada cliente no CRM (Ganho, Perdido…), conferida aos poucos.
+if (backgroundWork) { builder.Services.AddHostedService<Pontual.Server.Assistant.CrmOutcomeWorker>(); }
 // Valor liberado do SIAPE: todo mês a Central lê a base no SQL da Kamila, a IA escreve e a mensagem sai pelo CRM.
 builder.Services.AddSingleton<Pontual.Server.Assistant.ISiapeSource, Pontual.Server.Assistant.SqlSiapeSource>();
 if (backgroundWork) { builder.Services.AddHostedService<Pontual.Server.Assistant.SiapeMarginWorker>(); }
@@ -101,6 +106,11 @@ builder.Services.AddRateLimiter(options =>
     // O CRM avisa cada mensagem de cliente; o teto só segura um envio em laço.
     options.AddPolicy(CrmEndpoints.WebhookRateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
         "crm:" + Client(context), _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
+
+    // Rotas do RH que chamam a IA: teto por chave (ou por sessão do painel), para um laço não gastar o saldo.
+    options.AddPolicy(RhEndpoints.AiRateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
+        "rh-ai:" + Secrets.Sha256(context.Request.Headers.Authorization.ToString() + context.Request.Cookies[AccountEndpoints.CookieName]),
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
 
     // Cada pergunta à assistente custa uma chamada paga à IA: o teto por máquina é bem mais baixo.
     options.AddPolicy(AssistantEndpoints.RateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
@@ -185,7 +195,15 @@ app.Use(async (context, next) =>
 {
     var endpoint = context.GetEndpoint();
 
-    if (endpoint?.Metadata.GetMetadata<PanelRoute>() is { } panel)
+    // A Central de RH entra com a chave de API, e só nas rotas do RH marcadas para isso.
+    if (endpoint?.Metadata.GetMetadata<Pontual.Server.Rh.RhKeyRoute>() is not null && Pontual.Server.Rh.RhKeys.Token(context) is { } rhToken)
+    {
+        context.Items[Pontual.Server.Rh.RhKeys.ItemKey] = await Pontual.Server.Rh.RhKeys.FindAsync(
+                context.RequestServices.GetRequiredService<PontualDb>(), rhToken,
+                context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime, context.RequestAborted)
+            ?? throw new ApiError(StatusCodes.Status401Unauthorized, "Chave de API do RH inválida ou revogada.");
+    }
+    else if (endpoint?.Metadata.GetMetadata<PanelRoute>() is { } panel)
     {
         if (!HttpMethods.IsGet(context.Request.Method) && context.Request.Headers["X-Pontual"] != "1")
         {

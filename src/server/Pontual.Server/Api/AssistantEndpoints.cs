@@ -714,6 +714,9 @@ public static class AssistantEndpoints
 
             if (await SetAsync(db, TextSetting.AssistantInstructions, instructions, ct))
             {
+                // Este texto é o manual de comportamento: cada mudança vira uma versão.
+                await Pontual.Server.Rh.ManualHistory.RecordAsync(
+                    db, instructions, admin, null, context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime, ct);
                 changes.Add("alterou as orientações gerais da assistente");
             }
         }
