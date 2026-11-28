@@ -51,7 +51,7 @@ public static partial class DbInitializer
             "TextSettings", "AssistantScripts", "AssistantProfiles", "AssistantMessages",
             "KnowledgeLinks", "KnowledgeSuggestions", "AssistantFeedback", "AttendantInsights", "WhatsAppCaptures", "CoverageReplies",
             "ChromeSites", "ChromeDeviceSites", "AppDecisions", "DeviceApps", "AssistantUsage", "ScreenRecordings", "CrmEvents", "CrmReplies",
-            "NexusConsultas", "SavedTexts", "StickyNotes",
+            "NexusConsultas", "SavedTexts", "StickyNotes", "AttendantInsightHistory",
         ];
 
         foreach (var statement in Statements(db))
@@ -104,11 +104,13 @@ public static partial class DbInitializer
         try
         {
             await using var command = connection.CreateCommand();
-            command.CommandText = $"PRAGMA table_info(\"{table}\")";
+            command.CommandText = db.Database.IsNpgsql()
+                ? $"SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = '{table}'"
+                : $"PRAGMA table_info(\"{table}\")";
             await using var reader = await command.ExecuteReaderAsync();
             while (await reader.ReadAsync())
             {
-                existing.Add(reader.GetString(1));
+                existing.Add(reader.GetString(db.Database.IsNpgsql() ? 0 : 1));
             }
         }
         finally
@@ -132,17 +134,18 @@ public static partial class DbInitializer
                 continue;
             }
 
-            // O SQLite só aceita acrescentar coluna obrigatória se ela tiver um valor padrão.
+            // Coluna obrigatória acrescentada numa tabela com linhas precisa de um valor padrão.
             if (line.Contains("NOT NULL", StringComparison.Ordinal) && !line.Contains("DEFAULT", StringComparison.Ordinal))
             {
-                line += line.Contains(" INTEGER", StringComparison.Ordinal) ? " DEFAULT 0" : " DEFAULT ''";
+                line += DefaultFor(line, db.Database.IsNpgsql());
             }
 
             await RunAsync(db, $"ALTER TABLE \"{table}\" ADD COLUMN {line}");
             addedNow.Add(name);
         }
 
-        if (table != "AssistantScripts" || addedNow.Count == 0)
+        // Os acertos abaixo são de bancos SQLite antigos; o Postgres já nasce com todas as colunas.
+        if (table != "AssistantScripts" || addedNow.Count == 0 || db.Database.IsNpgsql())
         {
             return;
         }
@@ -167,6 +170,46 @@ public static partial class DbInitializer
 
             await db.SaveChangesAsync();
         }
+    }
+
+    private static string DefaultFor(string line, bool postgres)
+    {
+        if (!postgres)
+        {
+            return line.Contains(" INTEGER", StringComparison.Ordinal) ? " DEFAULT 0" : " DEFAULT ''";
+        }
+
+        var type = line[(line.IndexOf('"', 1) + 1)..].Trim().Split(' ')[0];
+        return type switch
+        {
+            "integer" or "bigint" or "smallint" or "numeric" or "double" or "real" => " DEFAULT 0",
+            "boolean" => " DEFAULT FALSE",
+            "uuid" => " DEFAULT '00000000-0000-0000-0000-000000000000'",
+            "timestamp" => " DEFAULT '0001-01-01 00:00:00'",
+            "bytea" => " DEFAULT ''::bytea",
+            _ => " DEFAULT ''",
+        };
+    }
+
+    /// <summary>
+    /// O histórico do perfil começou depois dos perfis: quem já tem perfil e ainda não tem nenhuma linha no
+    /// histórico ganha a primeira, com o perfil atual e a data em que ele foi escrito (dado real, não estimado).
+    /// </summary>
+    private static async Task StartInsightHistoryAsync(PontualDb db)
+    {
+        var have = await db.AttendantInsightHistory.Select(s => s.DeviceId).Distinct().ToListAsync();
+        var missing = await db.AttendantInsights.AsNoTracking().Where(i => i.ProfileJson != "" && !have.Contains(i.DeviceId)).ToListAsync();
+        if (missing.Count == 0)
+        {
+            return;
+        }
+
+        db.AttendantInsightHistory.AddRange(missing.Select(i => new AttendantInsightSnapshot
+        {
+            DeviceId = i.DeviceId, At = i.UpdatedAt, ProfileJson = i.ProfileJson, Model = i.Model,
+            MessagesAnalyzed = i.MessagesAnalyzed, WhatsAppAnalyzed = i.WhatsAppAnalyzed, CrmAnalyzed = i.CrmAnalyzed,
+        }));
+        await db.SaveChangesAsync();
     }
 
     /// <summary>"Finanto - INSS" → ("Finanto", "INSS"). Sem o separador, nada é deduzido.</summary>
@@ -446,14 +489,21 @@ public static partial class DbInitializer
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PontualDb>();
 
-        var dataSource = db.Database.GetDbConnection().DataSource;
-        if (!string.IsNullOrEmpty(dataSource) && Path.GetDirectoryName(Path.GetFullPath(dataSource)) is { } directory)
+        var configuration = scope.ServiceProvider.GetRequiredService<IConfiguration>();
+        Directory.CreateDirectory(DataFolder.From(configuration).Path);
+
+        if (db.Database.IsNpgsql())
         {
-            Directory.CreateDirectory(directory);
+            // Primeira vez no Postgres: copia tudo do pontual.db antigo (que fica guardado como estava).
+            await SqliteImport.RunIfNeededAsync(db, DataFolder.SqlitePath(configuration),
+                scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Pontual.Postgres"));
+        }
+        else
+        {
+            await db.Database.EnsureCreatedAsync();
+            await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
         }
 
-        await db.Database.EnsureCreatedAsync();
-        await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
         await CreateMissingTablesAsync(db);
         await AddMissingColumnsAsync(db, "AssistantScripts");
         await AddMissingColumnsAsync(db, "AssistantMessages");
@@ -463,6 +513,7 @@ public static partial class DbInitializer
         await AddMissingColumnsAsync(db, "ScreenRecordings");
         await AddMissingColumnsAsync(db, "CrmEvents");
         await AddMissingColumnsAsync(db, "CrmReplies");
+        await StartInsightHistoryAsync(db);
         await SeedScriptsAsync(db, scope.ServiceProvider);
         await SeedSystemsAsync(db, scope.ServiceProvider);
         await ApplyAnswersAsync(db, scope.ServiceProvider);

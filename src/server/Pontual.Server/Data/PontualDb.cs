@@ -29,6 +29,7 @@ public sealed class PontualDb(DbContextOptions<PontualDb> options) : DbContext(o
     public DbSet<KnowledgeSuggestion> KnowledgeSuggestions => Set<KnowledgeSuggestion>();
     public DbSet<AssistantFeedback> AssistantFeedback => Set<AssistantFeedback>();
     public DbSet<AttendantInsight> AttendantInsights => Set<AttendantInsight>();
+    public DbSet<AttendantInsightSnapshot> AttendantInsightHistory => Set<AttendantInsightSnapshot>();
     public DbSet<WhatsAppCapture> WhatsAppCaptures => Set<WhatsAppCapture>();
     public DbSet<CoverageReply> CoverageReplies => Set<CoverageReply>();
     public DbSet<ScreenRecording> ScreenRecordings => Set<ScreenRecording>();
@@ -132,6 +133,12 @@ public sealed class PontualDb(DbContextOptions<PontualDb> options) : DbContext(o
         {
             e.HasIndex(r => new { r.DeviceId, r.Status });
             e.HasIndex(r => new { r.DeviceId, r.Contact });
+        });
+
+        modelBuilder.Entity<AttendantInsightSnapshot>(e =>
+        {
+            e.ToTable("AttendantInsightHistory");
+            e.HasIndex(s => new { s.DeviceId, s.At });
         });
 
         modelBuilder.Entity<AttendantInsight>(e =>

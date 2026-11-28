@@ -572,6 +572,24 @@ public sealed class AttendantInsight
 }
 
 /// <summary>
+/// Histórico do perfil de atendimento: uma linha a cada análise, com o perfil como ficou naquele dia.
+/// O <see cref="AttendantInsight"/> guarda só o perfil atual; é por aqui que se consulta "como ela estava em tal período".
+/// </summary>
+public sealed class AttendantInsightSnapshot
+{
+    public long Id { get; set; }
+    public Guid DeviceId { get; set; }
+    /// <summary>Quando a análise que gerou este perfil terminou.</summary>
+    public DateTime At { get; set; }
+    public string ProfileJson { get; set; } = "";
+    public string Model { get; set; } = "";
+    /// <summary>Quanto material a atendente já tinha analisado até aqui (somas, como no perfil atual).</summary>
+    public int MessagesAnalyzed { get; set; }
+    public int WhatsAppAnalyzed { get; set; }
+    public int CrmAnalyzed { get; set; }
+}
+
+/// <summary>
 /// Conversa de WhatsApp de uma atendente com um cliente, registrada pelo Terminal para a análise.
 /// É uma fila: depois que a IA analisa a conversa, a linha é apagada (ficam só o perfil e as sugestões).
 /// O que não for analisado em 7 dias também é apagado.

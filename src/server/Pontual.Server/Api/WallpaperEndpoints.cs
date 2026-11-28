@@ -163,8 +163,7 @@ public static class WallpaperEndpoints
 
     private static string Folder(PontualDb db)
     {
-        var source = Path.GetFullPath(db.Database.GetDbConnection().DataSource);
-        return Path.Combine(Path.GetDirectoryName(source) ?? AppContext.BaseDirectory, "papeis-de-parede");
+        return Path.Combine(DataFolder.Of(db), "papeis-de-parede");
     }
 
     /// <summary>Confere o cabeçalho do arquivo: a extensão sozinha não prova nada.</summary>

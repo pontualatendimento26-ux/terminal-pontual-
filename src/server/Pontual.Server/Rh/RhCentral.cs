@@ -22,6 +22,23 @@ public sealed record RhCase(string Id, int Lines, string Text);
 
 public sealed record RhStatus(int Attendants, int Strengths, int Knowledge, int Cases);
 
+/// <summary>Uma atendente como a Central conhece. O <see cref="Id"/> é um código derivado do nome (não é o número do computador).</summary>
+public sealed record RhAttendant(string Id, string Name, DateTime? ProfileUpdatedAt, int ProfileVersions);
+
+/// <summary>A leitura de comportamento que a análise da Central escreveu numa data: os campos do perfil, como texto.</summary>
+public sealed record RhBehavior(
+    DateTime At, string Model, string Summary, string Service, string Style, string Experience,
+    IReadOnlyList<string> Strengths, IReadOnlyList<string> Difficulties, IReadOnlyList<string> Recommendations, IReadOnlyList<string> Topics,
+    int MessagesAnalyzed, int WhatsAppAnalyzed, int CrmAnalyzed);
+
+/// <summary>
+/// Um atendimento da atendente no período. <see cref="CaseId"/> abre o texto anônimo em <c>/rh/cases/{id}</c>.
+/// <see cref="Effective"/> fica nulo: a Central não registra desfecho nem marca atendimento eficaz.
+/// </summary>
+public sealed record RhService(string CaseId, DateOnly Day, int Lines, int ClientLines, int AttendantLines, bool? Effective);
+
+public sealed record RhServices(IReadOnlyList<RhService> Items, int Total, bool EfficacyAvailable, string EfficacyNote);
+
 /// <summary>
 /// A porta entre o Agente RH e a Central Neural (a linha "api" do mapa). O agente só enxerga a Central por aqui:
 /// os pontos fortes de cada atendente, o conhecimento da base e os atendimentos reais, estes sempre anônimos.
@@ -35,6 +52,10 @@ public interface IRhCentral
     Task<RhKnowledgeItem?> KnowledgeAsync(Guid id, CancellationToken ct);
     Task<IReadOnlyList<RhCaseSummary>> CasesAsync(int max, CancellationToken ct);
     Task<RhCase?> CaseAsync(string id, CancellationToken ct);
+    Task<IReadOnlyList<RhAttendant>> AttendantsAsync(CancellationToken ct);
+    /// <summary>Nulo = atendente não encontrada. As datas são dias de Brasília, as duas inclusive.</summary>
+    Task<IReadOnlyList<RhBehavior>?> BehaviorAsync(string attendantId, DateOnly from, DateOnly to, CancellationToken ct);
+    Task<RhServices?> ServicesAsync(string attendantId, DateOnly from, DateOnly to, int max, CancellationToken ct);
 }
 
 public sealed class RhCentral(PontualDb db) : IRhCentral
@@ -153,6 +174,143 @@ public sealed class RhCentral(PontualDb db) : IRhCentral
         }
 
         return new RhCase(id, rows.Count, text.ToString().TrimEnd());
+    }
+
+    /// <summary>Hoje a Central não sabe qual atendimento "fechou": não recebe desfecho do CRM nem do Nexus.</summary>
+    public const string EfficacyNote =
+        "A Central não registra o desfecho do atendimento (venda fechada, proposta paga) nem marca atendimento eficaz. O campo effective vem nulo até existir uma fonte de desfecho.";
+
+    private sealed record Person(string Id, string Name, string Folded, List<Guid> Devices);
+
+    private static string AttendantId(string folded) =>
+        "atd-" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("rh-atendente|" + folded)))[..12].ToLowerInvariant();
+
+    /// <summary>As atendentes com máquina aprovada: computador e celular com o mesmo nome são uma pessoa só.</summary>
+    private async Task<List<Person>> PeopleAsync(CancellationToken ct)
+    {
+        var devices = await db.Devices.AsNoTracking()
+            .Where(d => d.Approved && d.AttendantName != null && d.AttendantName != "")
+            .OrderBy(d => d.CreatedAt)
+            .Select(d => new { d.Id, Name = d.AttendantName! })
+            .ToListAsync(ct);
+        var people = new List<Person>();
+        foreach (var device in devices)
+        {
+            var folded = CrmAgent.Fold(device.Name);
+            if (folded.Length == 0)
+            {
+                continue;
+            }
+
+            var person = people.FirstOrDefault(p => p.Folded == folded);
+            if (person is null)
+            {
+                people.Add(person = new Person(AttendantId(folded), device.Name.Trim(), folded, []));
+            }
+
+            person.Devices.Add(device.Id);
+        }
+
+        return [.. people.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)];
+    }
+
+    public async Task<IReadOnlyList<RhAttendant>> AttendantsAsync(CancellationToken ct)
+    {
+        var people = await PeopleAsync(ct);
+        var history = await db.AttendantInsightHistory.AsNoTracking()
+            .GroupBy(s => s.DeviceId)
+            .Select(g => new { DeviceId = g.Key, Count = g.Count(), Last = g.Max(s => s.At) })
+            .ToListAsync(ct);
+        return [.. people.Select(p =>
+        {
+            var mine = history.Where(h => p.Devices.Contains(h.DeviceId)).ToList();
+            return new RhAttendant(p.Id, p.Name, mine.Count == 0 ? null : mine.Max(h => h.Last), mine.Sum(h => h.Count));
+        })];
+    }
+
+    /// <summary>O período em UTC: do começo do primeiro dia ao fim do último, na hora de Brasília.</summary>
+    private static (DateTime From, DateTime Until) Range(DateOnly from, DateOnly to) =>
+        (TimeZoneInfo.ConvertTimeToUtc(from.ToDateTime(TimeOnly.MinValue), AssistantPrompt.BrazilTime),
+         TimeZoneInfo.ConvertTimeToUtc(to.AddDays(1).ToDateTime(TimeOnly.MinValue), AssistantPrompt.BrazilTime));
+
+    public async Task<IReadOnlyList<RhBehavior>?> BehaviorAsync(string attendantId, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var person = (await PeopleAsync(ct)).FirstOrDefault(p => p.Id == attendantId);
+        if (person is null)
+        {
+            return null;
+        }
+
+        var (start, until) = Range(from, to);
+        var rows = await db.AttendantInsightHistory.AsNoTracking()
+            .Where(s => person.Devices.Contains(s.DeviceId) && s.At >= start && s.At < until && s.ProfileJson != "")
+            .OrderBy(s => s.At)
+            .ToListAsync(ct);
+
+        var result = new List<RhBehavior>();
+        foreach (var row in rows)
+        {
+            try
+            {
+                using var json = System.Text.Json.JsonDocument.Parse(row.ProfileJson);
+                var root = json.RootElement;
+                // A análise já é instruída a não copiar dado de cliente; o anonimizador passa de novo por garantia.
+                string Text(string name) => root.TryGetProperty(name, out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String
+                    ? Anonymizer.Clean(value.GetString() ?? "") : "";
+                List<string> List(string name) => root.TryGetProperty(name, out var value) && value.ValueKind == System.Text.Json.JsonValueKind.Array
+                    ? [.. value.EnumerateArray().Where(v => v.ValueKind == System.Text.Json.JsonValueKind.String).Select(v => Anonymizer.Clean(v.GetString() ?? "")).Where(v => v.Length > 0)]
+                    : [];
+                result.Add(new RhBehavior(
+                    row.At, row.Model, Text("resumo"), Text("atendimento"), Text("estilo"), Text("experiencia"),
+                    List("pontos_fortes"), List("dificuldades"), List("recomendacoes"), List("temas"),
+                    row.MessagesAnalyzed, row.WhatsAppAnalyzed, row.CrmAnalyzed));
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                // Perfil gravado em formato quebrado não entra; os outros seguem.
+            }
+        }
+
+        return result;
+    }
+
+    public async Task<RhServices?> ServicesAsync(string attendantId, DateOnly from, DateOnly to, int max, CancellationToken ct)
+    {
+        var people = await PeopleAsync(ct);
+        var person = people.FirstOrDefault(p => p.Id == attendantId);
+        if (person is null)
+        {
+            return null;
+        }
+
+        // Mesmo critério da análise: o nome de quem digitou no CRM começa pelo nome da atendente na Central.
+        var names = people.Select(p => (Id: p.Devices[0], Name: p.Folded)).ToList();
+        var (start, until) = Range(from, to);
+        var written = await db.CrmEvents.AsNoTracking()
+            .Where(e => e.Author == CrmAuthor.Team && e.Sender != "" && e.ConversationId != "" && e.Text != "" && e.At >= start && e.At < until)
+            .Select(e => new { e.ConversationId, e.Sender })
+            .ToListAsync(ct);
+        var owners = new Dictionary<string, bool>(StringComparer.Ordinal);
+        var mine = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var e in written)
+        {
+            if (!owners.TryGetValue(e.Sender, out var isMine))
+            {
+                owners[e.Sender] = isMine = CrmLearning.OwnerOf(CrmAgent.Fold(e.Sender), names) == person.Devices[0];
+            }
+
+            if (isMine)
+            {
+                mine[e.ConversationId] = mine.GetValueOrDefault(e.ConversationId) + 1;
+            }
+        }
+
+        // Só as conversas que também existem como caso (cliente e equipe escreveram), para o código abrir em /rh/cases/{id}.
+        var found = (await ConversationsAsync(ct)).Where(c => mine.ContainsKey(c.Id)).ToList();
+        var items = found.Take(Math.Clamp(max, 1, 500))
+            .Select(c => new RhService(CaseId(c.Id), DateOnly.FromDateTime(Local(c.First)), c.Client + c.Team, c.Client, mine[c.Id], null))
+            .ToList();
+        return new RhServices(items, found.Count, false, EfficacyNote);
     }
 
     private static DateTime Local(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), AssistantPrompt.BrazilTime);

@@ -552,8 +552,7 @@ public static class NeuralEndpoints
     /// <summary>Pasta dos arquivos originais dos documentos, ao lado do banco de dados.</summary>
     private static string FilesFolder(PontualDb db)
     {
-        var source = Path.GetFullPath(db.Database.GetDbConnection().DataSource);
-        return Path.Combine(Path.GetDirectoryName(source) ?? AppContext.BaseDirectory, "documentos");
+        return Path.Combine(DataFolder.Of(db), "documentos");
     }
 
     private static string? FileOf(PontualDb db, Guid id)

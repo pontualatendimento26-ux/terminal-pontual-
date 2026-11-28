@@ -22,39 +22,52 @@ if (int.TryParse(Environment.GetEnvironmentVariable("PONTUAL_PORT"), out var por
 // Nenhuma rota precisa de corpo grande; o maior é um lote de 100 eventos.
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 256 * 1024);
 
+// Conexão com o Postgres (fora do Git): banco.json ao lado do executável, gerado pelo gerar-pacote-central.ps1.
+builder.Configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "banco.json"), optional: true, reloadOnChange: false);
+
+// As datas continuam DateTime em UTC, gravadas como "timestamp" (sem fuso), igual ao que o SQLite guardava.
+AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+
+builder.Services.AddSingleton(services => DataFolder.From(services.GetRequiredService<IConfiguration>()));
 builder.Services.AddDbContext<PontualDb>((services, options) =>
 {
     // Lido aqui, e não antes, para valer também a configuração injetada pelos testes.
-    var configured = services.GetRequiredService<IConfiguration>()["Database:Path"];
-    var path = string.IsNullOrWhiteSpace(configured)
-        ? Path.Combine(AppContext.BaseDirectory, "data", "pontual.db")
-        : Path.GetFullPath(configured);
-    options.UseSqlite($"Data Source={path}");
+    var configuration = services.GetRequiredService<IConfiguration>();
+    if (DatabaseProvider.IsPostgres(configuration))
+    {
+        options.UseNpgsql(DatabaseProvider.PostgresConnection(configuration));
+    }
+    else
+    {
+        options.UseSqlite($"Data Source={DataFolder.SqlitePath(configuration)}");
+    }
 });
 
 builder.Services.AddSingleton(TimeProvider.System);
+// Homologação (cópia dos dados reais): sem as tarefas de fundo, para não mandar mensagem a cliente, gastar IA nem apagar nada.
+var backgroundWork = !builder.Configuration.GetValue<bool>("Homologacao:SemTarefas");
 builder.Services.AddSingleton<AuditWriter>();
 builder.Services.AddSingleton<StepUp>();
 builder.Services.AddHttpContextAccessor();
-builder.Services.AddHostedService<Pontual.Server.Data.RetentionWorker>();
+if (backgroundWork) { builder.Services.AddHostedService<Pontual.Server.Data.RetentionWorker>(); }
 builder.Services.AddSingleton<ScreenWatch>();
 // Gravação da tela das atendentes: vídeos cifrados fora da pasta da Central, apagados depois de 3 meses.
 builder.Services.AddSingleton<RecordingStore>();
-builder.Services.AddHostedService<RecordingCleanup>();
+if (backgroundWork) { builder.Services.AddHostedService<RecordingCleanup>(); }
 builder.Services.AddSingleton<Pontual.Server.Assistant.AssistantUsageLog>();
 builder.Services.AddSingleton<Pontual.Server.Assistant.IAssistantModel, Pontual.Server.Assistant.ClaudeAssistantModel>();
 // Lê as conversas novas das atendentes de tempos em tempos (perfil de atendimento e sugestões para a base).
-builder.Services.AddHostedService<Pontual.Server.Assistant.AnalysisWorker>();
+if (backgroundWork) { builder.Services.AddHostedService<Pontual.Server.Assistant.AnalysisWorker>(); }
 // Agente RH: a porta por onde ele lê a Central Neural (pontos fortes, conhecimento e casos anônimos).
 builder.Services.AddScoped<Pontual.Server.Rh.IRhCentral, Pontual.Server.Rh.RhCentral>();
 // Clientes do CRM: o webhook recebe as mensagens, o worker pede a resposta à IA, a Central Neural aprova e envia.
 builder.Services.AddSingleton<CrmQueue>();
 builder.Services.AddSingleton(services => new Pontual.Server.Assistant.CrmClient(services.GetRequiredService<TimeProvider>()));
-builder.Services.AddHostedService<CrmWorker>();
-builder.Services.AddHostedService<Pontual.Server.Assistant.CrmLostWorker>();
+if (backgroundWork) { builder.Services.AddHostedService<CrmWorker>(); }
+if (backgroundWork) { builder.Services.AddHostedService<Pontual.Server.Assistant.CrmLostWorker>(); }
 // Valor liberado do SIAPE: todo mês a Central lê a base no SQL da Kamila, a IA escreve e a mensagem sai pelo CRM.
 builder.Services.AddSingleton<Pontual.Server.Assistant.ISiapeSource, Pontual.Server.Assistant.SqlSiapeSource>();
-builder.Services.AddHostedService<Pontual.Server.Assistant.SiapeMarginWorker>();
+if (backgroundWork) { builder.Services.AddHostedService<Pontual.Server.Assistant.SiapeMarginWorker>(); }
 // Consulta de CPF no Nexus pelo chat da IA (a Central chama a API de integração do Nexus).
 builder.Services.AddSingleton(services => new Pontual.Server.Assistant.NexusClient(services.GetRequiredService<TimeProvider>()));
 builder.Services.AddSingleton<IPasswordHasher<Admin>, PasswordHasher<Admin>>();

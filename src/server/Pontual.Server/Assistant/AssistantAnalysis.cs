@@ -323,6 +323,12 @@ public static class AssistantAnalysis
             insight.UpdatedAt = now;
             insight.Model = modelId;
             insight.LastError = "";
+            // O perfil atual é sobrescrito; o histórico guarda como ele ficou em cada análise (consulta por período).
+            db.AttendantInsightHistory.Add(new AttendantInsightSnapshot
+            {
+                DeviceId = deviceId, At = now, ProfileJson = insight.ProfileJson, Model = modelId,
+                MessagesAnalyzed = insight.MessagesAnalyzed, WhatsAppAnalyzed = insight.WhatsAppAnalyzed, CrmAnalyzed = insight.CrmAnalyzed,
+            });
 
             // Lidas pela IA, as conversas do WhatsApp saem do servidor.
             db.WhatsAppCaptures.RemoveRange(read);

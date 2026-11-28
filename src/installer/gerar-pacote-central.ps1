@@ -4,8 +4,10 @@
 # comeca com "Central do TI|", entao um pacote do Terminal nunca vale como pacote da Central e vice-versa.
 # A versao e automatica (data e hora: AAAA.MMDD.HHmm), sempre maior que a anterior.
 # Uso: powershell -ExecutionPolicy Bypass -File src\installer\gerar-pacote-central.ps1
+# Banco: o pacote leva o banco.json com a conexao do Postgres (linha CENTRAL_POSTGRES do .env da raiz, fora do Git).
+# -Sqlite gera um pacote que VOLTA a Central para o data\pontual.db antigo (o que foi gravado no Postgres nao volta junto).
 
-param([string]$Versao = '', [string]$Chave = '')
+param([string]$Versao = '', [string]$Chave = '', [switch]$Sqlite)
 
 $ErrorActionPreference = 'Stop'
 if (-not $Chave) { $Chave = 'F:\Pontual-Chaves\chave-atualizacao-terminal.xml' }
@@ -30,6 +32,20 @@ try {
     if (-not (Test-Path (Join-Path $Publicado 'Pontual.Server.exe'))) { throw 'Pontual.Server.exe nao foi gerado.' }
     # O banco fica na Central em uso; nunca vai no pacote.
     Remove-Item -LiteralPath (Join-Path $Publicado 'data') -Recurse -Force -ErrorAction SilentlyContinue
+
+    # banco.json vai sempre: o atualizador copia por cima e nao apaga arquivo antigo, entao a volta ao SQLite tambem precisa dele.
+    if ($Sqlite) {
+        $banco = '{"Database":{"Provider":"sqlite"}}'
+        Write-Host '    Banco: SQLite (data\pontual.db)'
+    } else {
+        $arquivoEnv = Join-Path $Raiz '.env'
+        $linha = if (Test-Path $arquivoEnv) { Get-Content -LiteralPath $arquivoEnv -Encoding UTF8 | Where-Object { $_ -like 'CENTRAL_POSTGRES=*' } | Select-Object -First 1 }
+        if (-not $linha) { throw 'Falta a linha CENTRAL_POSTGRES=... no .env da raiz (ou use -Sqlite).' }
+        $conexao = $linha.Substring('CENTRAL_POSTGRES='.Length).Trim()
+        $banco = '{"Database":{"Provider":"postgres","Postgres":' + (ConvertTo-Json $conexao -Compress) + '}}'
+        Write-Host '    Banco: Postgres'
+    }
+    [IO.File]::WriteAllText((Join-Path $Publicado 'banco.json'), $banco, (New-Object Text.UTF8Encoding($false)))
 
     Write-Host '2/3 Compactando...'
     $zip = Join-Path $Trabalho 'central.zip'
