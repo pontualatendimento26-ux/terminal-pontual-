@@ -14,13 +14,24 @@ New-Item -ItemType Directory -Force -Path $Destino | Out-Null
 function Anotar([string]$Texto) { Add-Content -LiteralPath $Registro -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $Texto) -Encoding UTF8 }
 
 try {
-    $linha = Get-Content -LiteralPath (Join-Path $Raiz '.env') -Encoding UTF8 | Where-Object { $_ -like 'CENTRAL_POSTGRES=*' } | Select-Object -First 1
+    $linhas = Get-Content -LiteralPath (Join-Path $Raiz '.env') -Encoding UTF8
+    $linha = $linhas | Where-Object { $_ -like 'CENTRAL_POSTGRES=*' } | Select-Object -First 1
     if (-not $linha) { throw 'Falta a linha CENTRAL_POSTGRES=... no .env da raiz.' }
     $partes = @{}
     foreach ($par in $linha.Substring('CENTRAL_POSTGRES='.Length).Split(';')) {
         $i = $par.IndexOf('=')
         if ($i -gt 0) { $partes[$par.Substring(0, $i).Trim()] = $par.Substring($i + 1) }
     }
+
+    # O banco tem dois donos (Central do TI no schema public, RH no schema rh) e um nao enxerga o outro:
+    # so o administrador do Postgres consegue copiar o banco inteiro.
+    $admin = @{}
+    foreach ($l in $linhas) {
+        if ($l -match '^(POSTGRES_USER|POSTGRES_PASSWORD)=(.*)$') { $admin[$Matches[1].ToUpperInvariant()] = $Matches[2] }
+    }
+    if (-not $admin['POSTGRES_USER'] -or -not $admin['POSTGRES_PASSWORD']) { throw 'Faltam POSTGRES_USER e POSTGRES_PASSWORD (administrador) no .env da raiz.' }
+    $partes['Username'] = $admin['POSTGRES_USER']
+    $partes['Password'] = $admin['POSTGRES_PASSWORD']
 
     $pgDump = Get-ChildItem 'F:\Program Files\PostgreSQL\*\bin\pg_dump.exe' -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
     if (-not $pgDump) { throw 'pg_dump.exe nao encontrado em F:\Program Files\PostgreSQL.' }
