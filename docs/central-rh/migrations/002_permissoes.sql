@@ -26,6 +26,17 @@ GRANT INSERT ON rh.notas_finais, rh.decisoes, rh.auditoria TO rh_app;
 GRANT UPDATE (cenario, perfil, temperamento, objecao_tipica, texto, faixa_dificuldade, situacao, aprovada_por, aprovada_em)
     ON rh.personas_cliente TO rh_app;
 
+-- Usuários e sessões do painel e do portal (004): só o serviço do Erick. Aqui o rh_app também APAGA: sessão
+-- vencida e usuário removido saem da tabela. É a única exceção à regra de ninguém apagar linha.
+-- O rh_avaliador não lê estas duas (têm resumo de senha e de token).
+DO $$
+BEGIN
+  IF to_regclass('rh.usuarios') IS NOT NULL THEN
+    GRANT INSERT, UPDATE, DELETE ON rh.usuarios, rh.sessoes TO rh_app;
+    REVOKE ALL ON rh.usuarios, rh.sessoes FROM rh_avaliador;
+  END IF;
+END $$;
+
 -- ---- rh_avaliador: motor de persona e avaliadores do Paulo ----
 GRANT INSERT, UPDATE ON rh.persona_versoes, rh.persona_competencias TO rh_avaliador;
 GRANT INSERT ON rh.personas_cliente, rh.avaliacoes, rh.auditoria TO rh_avaliador;

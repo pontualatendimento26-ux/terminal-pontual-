@@ -39,6 +39,9 @@ public static partial class RhEndpoints
         api.MapPut("/rh/questions/{id:guid}", SaveQuestionAsync).Rh();
         api.MapPatch("/rh/questions/{id:guid}", ToggleQuestionAsync).Rh();
 
+        // Login de TI na Central de RH: confere e-mail e senha de um superadministrador, com o mesmo teto de tentativas do painel.
+        api.MapPost("/rh/auth/verify", VerifyLoginAsync).Rh().RequireRateLimiting(AccountEndpoints.LoginRateLimit);
+
         // A chave de API da Central de RH: só o superadministrador, no painel.
         api.MapGet("/rh/keys", KeysAsync).Panel(Access);
         api.MapPost("/rh/keys", CreateKeyAsync).Panel(Access);

@@ -48,6 +48,7 @@ public static class NeuralEndpoints
         api.MapGet("/neural/suggestions", SuggestionsAsync).Panel(Access);
         api.MapPut("/neural/suggestions/{id:guid}", UpdateSuggestionAsync).Panel(Access);
         api.MapPost("/neural/suggestions/{id:guid}/approve", ApproveAsync).Panel(Access);
+        api.MapPost("/neural/suggestions/{id:guid}/draft", DraftSuggestionAsync).Panel(Access);
         api.MapPost("/neural/suggestions/{id:guid}/reject", (Guid id, HttpContext context, PontualDb db, AuditWriter audit, TimeProvider time, CancellationToken ct) =>
             DecideAsync(id, SuggestionStatus.Rejected, context, db, audit, time, ct)).Panel(Access);
         api.MapPost("/neural/suggestions/{id:guid}/reopen", (Guid id, HttpContext context, PontualDb db, AuditWriter audit, TimeProvider time, CancellationToken ct) =>
@@ -779,6 +780,26 @@ public static class NeuralEndpoints
         return suggestion.Status == SuggestionStatus.Pending
             ? suggestion
             : throw ApiError.Conflict("Esta sugestão já foi revisada. Reabra-a para mexer de novo.");
+    }
+
+    /// <summary>
+    /// Preenche sozinho o texto e a categoria vazios de uma sugestão pendente (uma chamada à IA, gravada na sugestão).
+    /// Assunto de senha nunca é preenchido: volta com passwordTopic = true.
+    /// </summary>
+    private static async Task<IResult> DraftSuggestionAsync(Guid id, PontualDb db, IAssistantModel model, IConfiguration configuration, TimeProvider time, CancellationToken ct)
+    {
+        var suggestion = await PendingAsync(db, id, ct);
+        var password = SuggestionDraft.IsPasswordTopic(suggestion);
+        try
+        {
+            await SuggestionDraft.FillAsync(db, model, configuration, suggestion, time.GetUtcNow().UtcDateTime, ct);
+        }
+        catch (AssistantFailure failure)
+        {
+            throw new ApiError(StatusCodes.Status502BadGateway, failure.Message);
+        }
+
+        return Results.Ok(new { suggestion = SuggestionDto(suggestion), passwordTopic = password });
     }
 
     private static async Task<IResult> UpdateSuggestionAsync(Guid id, HttpContext context, PontualDb db, TimeProvider time, CancellationToken ct)

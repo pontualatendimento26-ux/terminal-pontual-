@@ -305,6 +305,32 @@ Limites: a versão 1 é o texto que já valia quando o histórico começou, em
 responde `404`. "Quem aprovou" é quem salvou: não existe etapa separada de
 aprovação.
 
+## Login de TI na Central de RH
+
+`POST /rh/auth/verify` confere o e-mail e a senha de um usuário "TI", que é
+um superadministrador ativo da Central do TI.
+
+```json
+{ "email": "pessoa@empresa.com.br", "password": "…" }
+```
+
+```json
+{ "contract": "rh-analise/1", "name": "Paulo", "email": "pessoa@empresa.com.br" }
+```
+
+- Só responde `200` quando a senha confere **e** a conta é de
+  superadministrador **e** está ativa.
+- Todo o resto responde o mesmo `401` com a mesma mensagem: e-mail que não
+  existe, senha errada, conta desativada, administrador comum.
+- Não abre sessão no painel da Central do TI e não devolve mais nada.
+- Teto de tentativas: o mesmo do login do painel, 20 por minuto por endereço
+  de origem. Passou disso: `429`. Como todas as chamadas saem do servidor da
+  Central de RH, o teto é somado entre todos os usuários; a trava por pessoa
+  (5 erros, 10 minutos) é a do lado da Central de RH.
+- A conferência que dá certo fica na auditoria da Central. A senha não é
+  guardada em lugar nenhum; ela viaja em HTTP dentro da rede local, como no
+  login do painel.
+
 ## Banco de questões do Agente RH (escrita)
 
 É a **única escrita** que a chave da Central de RH faz na Central Neural.

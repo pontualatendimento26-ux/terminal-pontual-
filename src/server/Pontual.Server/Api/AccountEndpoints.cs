@@ -14,7 +14,7 @@ public static class AccountEndpoints
     private static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(12);
 
     // Usado quando o e-mail não existe, para o tempo de resposta não revelar quais e-mails são válidos.
-    private static readonly Lazy<string> DummyHash = new(() =>
+    internal static readonly Lazy<string> DummyHash = new(() =>
         new PasswordHasher<Admin>().HashPassword(null!, Secrets.NewToken()));
 
     private static readonly SemaphoreSlim SetupGate = new(1, 1);

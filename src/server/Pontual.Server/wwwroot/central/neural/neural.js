@@ -1273,6 +1273,25 @@ function abrirSugestao(s) {
   ajustarDestino();
   $('dlg-sugestao').showModal();
   $('sug-texto').focus();
+  if (s.status === 'pending' && (!$('sug-texto').value.trim() || !$('sug-categoria').value.trim())) preencherSugestao(s);
+}
+// Texto e categoria vazios são preenchidos pela IA ao abrir (uma vez: o rascunho fica gravado na sugestão).
+// Assunto de senha nunca é preenchido.
+async function preencherSugestao(s) {
+  const dica = $('sug-dica'), texto = $('sug-texto'), antes = dica.textContent;
+  dica.textContent = 'Preenchendo o texto e a categoria com a IA…';
+  texto.disabled = true;
+  try {
+    const r = await api('POST', `/neural/suggestions/${s.id}/draft`);
+    if (E.sugestaoAberta !== s || !$('dlg-sugestao').open) return;
+    if (r.passwordTopic) { dica.textContent = 'Assunto de senha: não é preenchido sozinho. Escreva você mesmo.'; return; }
+    if (!texto.value.trim()) texto.value = r.suggestion.proposedContent;
+    if (!$('sug-categoria').value.trim()) $('sug-categoria').value = r.suggestion.category;
+    Object.assign(s, { proposedContent: r.suggestion.proposedContent, category: r.suggestion.category });
+    dica.textContent = antes + ' Rascunho preenchido pela IA: confira as lacunas "___" antes de aprovar.';
+  } catch (e) {
+    if (E.sugestaoAberta === s) dica.textContent = antes + ' (Não deu para preencher sozinho: ' + e.message + ')';
+  } finally { texto.disabled = false; }
 }
 $('sug-rascunho').onclick = async () => {
   const s = E.sugestaoAberta;

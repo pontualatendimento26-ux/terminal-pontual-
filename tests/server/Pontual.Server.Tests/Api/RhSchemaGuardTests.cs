@@ -81,6 +81,7 @@ public sealed class RhSchemaGuardTests : IDisposable
         // O 000 não roda aqui: ele troca a senha dos usuários do RH, que valem para o Postgres inteiro.
         Exec("CREATE SCHEMA rh; ALTER SCHEMA rh OWNER TO rh_dono; GRANT USAGE ON SCHEMA rh TO rh_app, rh_avaliador");
         Run("001_tabelas.sql");
+        Run("004_usuarios_e_sessoes.sql");
         Run("002_permissoes.sql");
         Run("003_guardas.sql");
         return _connection;
@@ -195,6 +196,44 @@ public sealed class RhSchemaGuardTests : IDisposable
         finally
         {
             Exec("RESET ROLE");
+        }
+    }
+
+    [PostgresFact]
+    public void Usuarios_e_sessoes_so_o_servico_do_RH_le_grava_e_apaga()
+    {
+        Exec("SET ROLE rh_app");
+        try
+        {
+            Exec("INSERT INTO rh.usuarios (id, tipo, login, nome, senha_hash, ativo, criado_por, criado_em) VALUES ('00000000-0000-0000-0000-00000000000a', 'rh', 'ana.rh', 'Ana Fictícia', 'resumo', true, 'ti', now())");
+            Exec("INSERT INTO rh.sessoes (token_hash, usuario_id, tipo, nome, login, expira_em, criada_em) VALUES ('h1', '00000000-0000-0000-0000-00000000000a', 'rh', 'Ana Fictícia', 'ana.rh', now() + interval '8 hours', now())");
+            // Sessão de TI: sem linha em rh.usuarios (a senha é conferida na Central do TI).
+            Exec("INSERT INTO rh.sessoes (token_hash, tipo, nome, login, expira_em, criada_em) VALUES ('h2', 'ti', 'Paulo', 'paulo@pontual.test', now() + interval '8 hours', now())");
+            Exec("UPDATE rh.usuarios SET ativo = false WHERE login = 'ana.rh'");
+            Exec("DELETE FROM rh.sessoes WHERE token_hash = 'h1'");
+            // Candidato exige a candidata; RH não pode ter uma; TI não é tipo de usuário guardado.
+            Refused("INSERT INTO rh.usuarios (id, tipo, login, nome, senha_hash, ativo, criado_por, criado_em) VALUES (gen_random_uuid(), 'candidato', 'c1', 'C', 'r', true, 'ti', now())");
+            Refused("INSERT INTO rh.usuarios (id, tipo, login, nome, senha_hash, ativo, criado_por, criado_em) VALUES (gen_random_uuid(), 'ti', 't1', 'T', 'r', true, 'ti', now())");
+            Refused("INSERT INTO rh.usuarios (id, tipo, login, nome, senha_hash, ativo, criado_por, criado_em) VALUES (gen_random_uuid(), 'rh', 'ana.rh', 'Outra', 'r', true, 'ti', now())");
+        }
+        finally
+        {
+            Exec("RESET ROLE");
+        }
+
+        // O outro usuário do RH não lê resumo de senha nem de token; o usuário da Central do TI não enxerga nada.
+        foreach (var role in (string[])["rh_avaliador", "central_ti"])
+        {
+            Exec($"SET ROLE {role}");
+            try
+            {
+                Assert.Equal("42501", Assert.Throws<PostgresException>(() => Exec("SELECT count(*) FROM rh.usuarios")).SqlState);
+                Assert.Equal("42501", Assert.Throws<PostgresException>(() => Exec("SELECT count(*) FROM rh.sessoes")).SqlState);
+            }
+            finally
+            {
+                Exec("RESET ROLE");
+            }
         }
     }
 
