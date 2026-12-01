@@ -187,6 +187,11 @@ public static class NeuralEndpoints
             feedback = new { helpful, notHelpful },
             // O Agente RH (e a atendente ideal, que pende dele) só existe no mapa do superadministrador.
             rh = context.Admin().Role == Role.SuperAdmin,
+            // As personas de cliente que a Central de RH enviou: pendem da atendente ideal no mapa (só o superadministrador).
+            rhPersonas = context.Admin().Role == Role.SuperAdmin
+                ? (await db.RhPersonas.AsNoTracking().OrderBy(p => p.Code).Select(p => new { p.Id, p.Code, p.Temperament, p.Difficulty, p.Status, p.UpdatedAt }).ToListAsync(ct))
+                    .Select(p => (object)new { id = p.Id, code = p.Code, temperament = p.Temperament, difficulty = p.Difficulty, status = p.Status, updatedAt = p.UpdatedAt }).ToList()
+                : [],
             // A atendente ideal: só se já foi montada; o perfil vem em /neural/ideal.
             ideal = new { generated = IdealAttendant.Read(settings) is not null },
             brain = new

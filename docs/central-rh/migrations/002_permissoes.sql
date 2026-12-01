@@ -22,7 +22,10 @@ GRANT INSERT, UPDATE ON
     rh.simulacoes, rh.questionario_equipe, rh.configuracoes
     TO rh_app;
 GRANT INSERT ON rh.notas_finais, rh.decisoes, rh.auditoria TO rh_app;
--- Tela de validação (E7): a operação edita o texto e aprova; quem CRIA a persona de cliente é o Paulo (P11).
+-- Personas de cliente: o serviço do Erick chama a Central Neural (/rh/personas/generate), GRAVA o que veio e a
+-- operação edita o texto e aprova ou rejeita (E7). Decisão do dono em 01/12/2026 (opção A): o rh_app também cria.
+-- Continua sem DELETE: persona rejeitada fica, com a situação marcada.
+GRANT INSERT ON rh.personas_cliente TO rh_app;
 GRANT UPDATE (cenario, perfil, temperamento, objecao_tipica, texto, faixa_dificuldade, situacao, aprovada_por, aprovada_em)
     ON rh.personas_cliente TO rh_app;
 

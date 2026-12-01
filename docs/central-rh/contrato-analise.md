@@ -380,6 +380,60 @@ Não existe rota para apagar: questão inativa continua guardada. `404` no
 Fonte da verdade: `rh.questoes`, na Central de RH. O que está aqui é cópia
 para a tela. A Central Neural não usa as questões em nenhuma avaliação hoje.
 
+## Personas de cliente do Agente RH (escrita)
+
+Mesmo molde do banco de questões. A Central de RH gera as personas
+(`POST /rh/personas/generate`), grava no schema dela, aprova ou rejeita e
+**manda para cá**. A Central Neural guarda numa tabela à parte (`RhPersonas`) e
+mostra no mapa, pendendo da Atendente ideal, em grupos pela situação. A
+assistente das atendentes, a análise e o cliente simulado **não leem** esta
+tabela: na simulação, a persona continua indo no corpo de `/rh/client/reaction`.
+Nada é apagado.
+
+### `GET /rh/personas?status=`
+
+`status` (opcional): `proposed`, `approved` ou `rejected`.
+
+```json
+{ "contract": "rh-analise/1", "total": 1, "personas": [
+  { "id": "…", "code": "P-001", "scenario": "Aposentada quer saber da portabilidade",
+    "profile": { "ageRange": "60 a 69 anos", "benefitType": "aposentadoria do INSS", "product": "portabilidade" },
+    "temperament": "desconfiado", "typicalObjection": "Acha que a parcela vai aumentar.", "text": "…", "difficulty": 2,
+    "status": "approved", "decidedBy": "Nome de quem aprovou no RH", "decidedAt": "…", "reason": "",
+    "synthetic": true, "createdAt": "…", "updatedAt": "…", "updatedBy": "Central de RH (chave …)" } ] }
+```
+
+### `PUT /rh/personas/{id}`
+
+Cria ou troca o conteúdo. O `id` é o de `rh.personas_cliente`: reenviar não
+duplica.
+
+| Campo | Regra |
+|---|---|
+| `code` | Obrigatório, até 40 caracteres, único (outro id com o mesmo código = 409). |
+| `scenario`, `temperament`, `typicalObjection` | Opcionais, texto. |
+| `profile` | Opcional, objeto (o que `/rh/personas/generate` devolve serve). Até 4.000 caracteres. |
+| `text` | Opcional, até 4.000 caracteres. Ao menos um de `text`, `scenario` ou `profile`. |
+| `difficulty` | 1 a 3. **Obrigatória para aprovar** (mesma regra de `personas_cliente_check`). |
+| `status`, `decidedBy`, `reason` | Opcionais: para enviar uma persona já decidida. |
+
+Sem `status`, a persona nova nasce `proposed`. Se o conteúdo de uma persona já
+decidida mudar, ela **volta para `proposed`**, porque a aprovação valia para o
+texto antigo; reenviar o mesmo conteúdo mantém a decisão.
+
+### `PATCH /rh/personas/{id}`
+
+```json
+{ "status": "rejected", "decidedBy": "Nome de quem decidiu no RH", "reason": "repetida" }
+```
+
+`status` obrigatório (`approved`, `rejected` ou `proposed`). Sem `decidedBy`,
+fica o nome da chave. 404 se a persona não existe aqui.
+
+Correspondência com o schema rh: `proposed` = `proposta`, `approved` =
+`aprovada`, `rejected` = `rejeitada`; `decidedBy`/`decidedAt` =
+`aprovada_por`/`aprovada_em`.
+
 ## Rotas que chamam a IA (N6)
 
 As três gastam saldo da IA a cada chamada. Teto: 30 chamadas por minuto por

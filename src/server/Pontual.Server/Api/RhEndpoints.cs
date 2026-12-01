@@ -39,6 +39,11 @@ public static partial class RhEndpoints
         api.MapPut("/rh/questions/{id:guid}", SaveQuestionAsync).Rh();
         api.MapPatch("/rh/questions/{id:guid}", ToggleQuestionAsync).Rh();
 
+        // As personas de cliente aprovadas ou rejeitadas na Central de RH (à parte da base, como as questões).
+        api.MapGet("/rh/personas", PersonasListAsync).Rh();
+        api.MapPut("/rh/personas/{id:guid}", SavePersonaAsync).Rh();
+        api.MapPatch("/rh/personas/{id:guid}", DecidePersonaAsync).Rh();
+
         // Login de TI na Central de RH: confere e-mail e senha de um superadministrador, com o mesmo teto de tentativas do painel.
         api.MapPost("/rh/auth/verify", VerifyLoginAsync).Rh().RequireRateLimiting(AccountEndpoints.LoginRateLimit);
 

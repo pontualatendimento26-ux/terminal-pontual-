@@ -40,3 +40,27 @@
 2026-11-27 19:19:50.967: [INFO] BookmarkNodeAdded, ABU: 0
 2026-11-27 19:19:52.118: [INFO] Sync initialization duration: 7161ms
 2026-11-27 19:19:53.323: [INFO] BookmarksSnapshot Shutdown total=1 bar=1 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-01 13:22:37.357: [INFO] CurrentProfilePath: F:\Projetos\Terminal-Pontual\.rascunho-central-neural\mapa-teste\perfil\Default
+2026-12-01 13:22:37.357: [INFO] Profiles total count: 1
+2026-12-01 13:22:37.357: [INFO] Profile: name=Pessoal path=F:\Projetos\Terminal-Pontual\.rascunho-central-neural\mapa-teste\perfil\Default lastActive=2026-12-01T13:22:37.339Z
+2026-12-01 13:22:37.357: [INFO] LastUsedProfileDir: F:\Projetos\Terminal-Pontual\.rascunho-central-neural\mapa-teste\perfil\Default
+2026-12-01 13:22:37.357: [INFO] MostRecentlyActiveProfile: name=Pessoal path=F:\Projetos\Terminal-Pontual\.rascunho-central-neural\mapa-teste\perfil\Default lastActive=2026-12-01T13:22:37.339Z
+2026-12-01 13:22:37.357: [INFO] OnDoneLoading sync enabled: 1
+2026-12-01 13:22:37.357: [INFO] BookmarkModelLoaded, ids_reassigned: 0
+2026-12-01 13:22:37.357: [INFO] BookmarksLoadDropped droppedNodes=0
+2026-12-01 13:22:37.357: [INFO] BookmarksSnapshot Startup total=1 bar=1 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-01 13:22:37.569: [INFO] VisibilityChanged: 0
+2026-12-01 13:22:37.870: [INFO] Sync initialization duration: 83ms
+2026-12-01 13:23:05.537: [INFO] BookmarksSnapshot Shutdown total=1 bar=1 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-01 13:23:10.778: [INFO] CurrentProfilePath: F:\Projetos\Terminal-Pontual\.rascunho-central-neural\mapa-teste\perfil\Default
+2026-12-01 13:23:10.778: [INFO] Profiles total count: 1
+2026-12-01 13:23:10.778: [INFO] Profile: name=Pessoal path=F:\Projetos\Terminal-Pontual\.rascunho-central-neural\mapa-teste\perfil\Default lastActive=2026-12-01T13:23:10.758Z
+2026-12-01 13:23:10.778: [INFO] LastUsedProfileDir: F:\Projetos\Terminal-Pontual\.rascunho-central-neural\mapa-teste\perfil\Default
+2026-12-01 13:23:10.778: [INFO] MostRecentlyActiveProfile: name=Pessoal path=F:\Projetos\Terminal-Pontual\.rascunho-central-neural\mapa-teste\perfil\Default lastActive=2026-12-01T13:23:10.758Z
+2026-12-01 13:23:10.778: [INFO] OnDoneLoading sync enabled: 1
+2026-12-01 13:23:10.778: [INFO] BookmarkModelLoaded, ids_reassigned: 0
+2026-12-01 13:23:10.778: [INFO] BookmarksLoadDropped droppedNodes=0
+2026-12-01 13:23:10.778: [INFO] BookmarksSnapshot Startup total=1 bar=1 other=0 mobile=0 showBar=0 showBarNTP=1
+2026-12-01 13:23:10.917: [INFO] VisibilityChanged: 0
+2026-12-01 13:23:11.120: [INFO] Sync initialization duration: 60ms
+2026-12-01 13:23:14.764: [INFO] BookmarksSnapshot Shutdown total=1 bar=1 other=0 mobile=0 showBar=0 showBarNTP=1

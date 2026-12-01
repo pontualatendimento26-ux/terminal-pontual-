@@ -1,0 +1,5 @@
+Execução de teste para f:\Projetos\Terminal-Pontual\tests\server\Pontual.Server.Tests\bin\Debug\net10.0\Pontual.Server.Tests.dll (.NETCoreApp,Version=v10.0)
+1 arquivos de teste no total corresponderam ao padrão especificado.
+[xUnit.net 00:01:24.89]     Pontual.Server.Tests.Api.TerminalTests.Fluxo_completo_de_cadastro_de_maquina [FAIL]
+[xUnit.net 00:02:26.81]     Pontual.Server.Tests.Api.PanelTests.Carga_inicial_tem_os_22_sites_e_nao_tem_o_Excel [FAIL]
+Com falha! – Com falha:     2, Aprovado:   376, Ignorado:     6, Total:   384, Duração: 2 m 28 s - Pontual.Server.Tests.dll (net10.0)

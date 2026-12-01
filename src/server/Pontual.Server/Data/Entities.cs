@@ -624,6 +624,43 @@ public static class RhQuestionKind
 }
 
 /// <summary>
+/// Persona de cliente SINTÉTICA do Agente RH, enviada pela Central de RH (onde é gerada, aprovada ou rejeitada).
+/// Fica à parte da base de conhecimento: a assistente das atendentes, a análise e o cliente simulado não leem esta
+/// tabela. Nunca é apagada. O id é o da Central de RH.
+/// </summary>
+public sealed class RhClientPersona
+{
+    public Guid Id { get; set; }
+    /// <summary>O código curto da persona na Central de RH (ex.: P-012).</summary>
+    public string Code { get; set; } = "";
+    public string Scenario { get; set; } = "";
+    /// <summary>O perfil (faixa etária, benefício, margem, produto…) em JSON, como objeto.</summary>
+    public string ProfileJson { get; set; } = "{}";
+    public string Temperament { get; set; } = "";
+    public string TypicalObjection { get; set; } = "";
+    public string Text { get; set; } = "";
+    /// <summary>1 a 3; nulo quando a Central de RH não informou.</summary>
+    public int? Difficulty { get; set; }
+    /// <summary><see cref="RhClientPersonaStatus"/>.</summary>
+    public string Status { get; set; } = RhClientPersonaStatus.Proposed;
+    /// <summary>Quem aprovou ou rejeitou, na Central de RH.</summary>
+    public string DecidedBy { get; set; } = "";
+    public DateTime? DecidedAt { get; set; }
+    public string DecisionReason { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+    public string UpdatedBy { get; set; } = "";
+}
+
+public static class RhClientPersonaStatus
+{
+    public const string Proposed = "proposed";
+    public const string Approved = "approved";
+    public const string Rejected = "rejected";
+    public static readonly string[] All = [Proposed, Approved, Rejected];
+}
+
+/// <summary>
 /// Chave de API da Central de RH: vale só para as rotas <c>/api/v1/rh</c>. A chave em si aparece uma única vez,
 /// quando é criada; aqui fica só o resumo criptográfico dela.
 /// </summary>

@@ -28,7 +28,7 @@ public static class CorpusGuard
         "Admins", "Alerts", "AppDecisions", "AssistantFeedback", "AssistantMessages", "AssistantProfiles", "AssistantScripts",
         "AssistantUsage", "AttendantInsightHistory", "AttendantInsights", "Audit", "ChromeDeviceSites", "ChromeSites",
         "CoverageReplies", "CrmEvents", "CrmOutcomes", "CrmReplies", "DeviceApps", "Devices", "EnrollmentCodes", "History", "Items",
-        "KnowledgeLinks", "KnowledgeSuggestions", "ManualVersions", "NexusConsultas", "Notifications", "ObservedHosts", "RhApiKeys", "RhQuestions", "SavedTexts",
+        "KnowledgeLinks", "KnowledgeSuggestions", "ManualVersions", "NexusConsultas", "Notifications", "ObservedHosts", "RhApiKeys", "RhPersonas", "RhQuestions", "SavedTexts",
         "ScreenRecordings", "Sessions", "Settings", "StickyNotes", "TextSettings", "WhatsAppCaptures",
     ];
 

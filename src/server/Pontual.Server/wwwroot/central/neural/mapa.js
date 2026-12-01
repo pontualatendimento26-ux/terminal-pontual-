@@ -81,7 +81,8 @@ class MapaNeural {
 
   setFiltro(fn) { this.filtro = fn || (() => true); this.organizar(); }
   no(id) { return this.nos.get(id) || null; }
-  ehFolha(no) { return !['nucleo', 'ramo', 'grupo', 'agente'].includes(no.tipo); }
+  // A atendente ideal ('rh') vira ponto de ramificação quando tem personas penduradas.
+  ehFolha(no) { return !['nucleo', 'ramo', 'grupo', 'agente'].includes(no.tipo) && !(no.tipo === 'rh' && no.filhos && no.filhos.length); }
 
   // ------------------------------------------------------------- organização
   // Árvore em cachos em volta do núcleo.

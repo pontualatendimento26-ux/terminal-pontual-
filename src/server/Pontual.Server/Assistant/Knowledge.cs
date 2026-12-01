@@ -23,7 +23,7 @@ public static class KnowledgeLimits
     /// Até este total de caracteres ligados, a IA recebe a base inteira a cada pergunta (mais preciso, e o
     /// cache torna barato). Acima disso ela recebe o índice e abre só o que a pergunta pede.
     /// </summary>
-    public const int InlineBudget = 200_000;
+    public const int InlineBudget = 300_000;
 
     /// <summary>No modo índice, um conhecimento longo é lido em partes deste tamanho.</summary>
     public const int Part = 24_000;

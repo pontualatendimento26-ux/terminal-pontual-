@@ -68,6 +68,10 @@ const iconeBotao = (icone, rotulo, classe = '') => el('button', { type: 'button'
 const selo = (classe, rotulo) => el('span', { className: `selo ${classe}`, textContent: rotulo });
 const vazio = (titulo, frase, extra) => el('div', { className: 'vazio' }, el('b', { textContent: titulo }), frase ? el('span', { textContent: frase }) : null, extra || null);
 
+// Personas de cliente do Agente RH (enviadas pela Central de RH): situação → grupo no mapa e cor do ponto.
+const PERSONA_GRUPOS = { approved: 'Personas aprovadas', proposed: 'Personas propostas', rejected: 'Personas rejeitadas' };
+const PERSONA_ESTADO = { approved: 'active', proposed: 'pending', rejected: 'disabled' };
+const PERSONA_SITUACAO = { approved: 'Aprovada', proposed: 'Proposta', rejected: 'Rejeitada' };
 const TIPOS = {
   script: { um: 'Roteiro', varios: 'Roteiros', cor: MAPA_CORES.script },
   document: { um: 'Documento', varios: 'Documentos', cor: MAPA_CORES.document },
@@ -237,6 +241,16 @@ function grafo() {
     if (tipo === 'document' && d.rh) {
       nos.push({ id: 'rh', pai: 'ia', tipo: 'agente', ramo: 'agente', rotulo: 'Agente RH', via: 'api' });
       nos.push({ id: 'a:ideal', pai: 'rh', tipo: 'rh', ramo: 'agente', rotulo: 'Atendente ideal', estado: d.ideal?.generated ? 'active' : 'pending' });
+      // As personas de cliente da Central de RH pendem da atendente ideal, em grupos pela situação.
+      const personas = d.rhPersonas || [];
+      for (const [st, rotulo] of Object.entries(PERSONA_GRUPOS)) {
+        const n = personas.filter((p) => p.status === st).length;
+        if (n) nos.push({ id: `g:persona:${st}`, pai: 'a:ideal', tipo: 'grupo', ramo: 'agente', rotulo, n });
+      }
+      for (const p of personas) {
+        nos.push({ id: `p:${p.id}`, pai: `g:persona:${p.status}`, tipo: 'persona', ramo: 'agente', rotulo: `${p.code}${p.temperament ? ` · ${p.temperament}` : ''}`,
+          estado: PERSONA_ESTADO[p.status] || 'pending', novo: recente(p.updatedAt) });
+      }
     }
   }
   nos.push({ id: 'r:attendant', pai: 'ia', tipo: 'ramo', ramo: 'attendant', rotulo: 'Atendentes', n: d.attendants.length });
@@ -316,6 +330,7 @@ function dicaDoNo(no, x, y) {
   else if (no.tipo === 'ramo' || no.tipo === 'grupo') linhas.push(`${plural(no.n ?? no.filhos.length, 'item', 'itens')}. Clique para ${E.mapa.recolhidos.has(no.id) ? 'abrir' : 'fechar'}.`);
   else if (no.tipo === 'agente') linhas.push('Agente ligado à Central Neural por API', 'Só o superadministrador vê. Clique para abrir.');
   else if (no.id === 'a:ideal') linhas.push('Os pontos fortes de todas as atendentes num perfil só', no.estado === 'active' ? 'Perfil montado pela IA' : 'Ainda não montado');
+  else if (no.tipo === 'persona') linhas.push('Persona de cliente sintética (Central de RH)', no.estado === 'active' ? 'Aprovada' : no.estado === 'pending' ? 'Proposta, esperando decisão' : 'Rejeitada');
   else if (no.tipo === 'attendant') linhas.push('Atendente', no.estado === 'active' ? 'Perfil montado pela IA' : no.estado === 'pending' ? 'Tem conversas ainda sem análise' : 'Ainda sem conversas para analisar');
   else if (no.tipo === 'suggestion') linhas.push('Sugestão pendente de aprovação');
   else if (no.tipo === 'manual') linhas.push('Como a IA se comporta e escreve para o cliente', no.estado === 'active' ? 'Escrito e em uso em toda resposta' : 'Ainda não escrito');
@@ -335,6 +350,7 @@ function aoSelecionarNo(no) {
   else if (no.tipo === 'ramo' || no.tipo === 'grupo') gavetaRamo(no);
   else if (no.tipo === 'agente') gavetaAgenteRh();
   else if (no.id === 'a:ideal') gavetaIdeal();
+  else if (no.tipo === 'persona') gavetaPersona(no.id.slice(2));
   else if (no.tipo === 'attendant') gavetaAtendente(no.id.slice(2));
   else if (no.tipo === 'suggestion') gavetaSugestao(no.id.slice(2));
   else if (no.tipo === 'manual') gavetaManual();
@@ -763,6 +779,16 @@ async function gavetaAgenteRh() {
       : q.total ? el('div', { className: 'lista-simples' }, ...q.questions.map(linhaQuestao))
         : el('p', { className: 'nota', textContent: 'Nenhuma questão recebida ainda.' }),
     el('p', { className: 'nota', textContent: 'As questões têm gabarito e por isso ficam separadas da base de conhecimento: a assistente das atendentes, o cliente simulado e a análise não leem este banco.' }));
+  const lp = E.d.rhPersonas || [];
+  const personas = secao(`Personas de cliente (${mil(lp.length)})`,
+    el('p', { className: 'frase', textContent: 'Enviadas pela Central de RH, onde são geradas, aprovadas ou rejeitadas. No mapa, pendem da atendente ideal. Aqui é só leitura.' }),
+    lp.length ? el('div', { className: 'lista-simples' }, ...lp.map((p) => {
+      const l = el('div', { title: 'Abrir a persona' }, el('i', { className: 'ponto', style: `--c:${MAPA_CORES.agente}` }),
+        el('span', { className: 'nome', textContent: `${p.code}${p.temperament ? ` · ${p.temperament}` : ''}` }),
+        selo(`${PERSONA_ESTADO[p.status] || 'pending'} liso`, PERSONA_SITUACAO[p.status] || p.status));
+      l.style.cursor = 'pointer'; l.onclick = () => verNoMapa(`p:${p.id}`);
+      return l;
+    })) : el('p', { className: 'nota', textContent: 'Nenhuma persona recebida ainda.' }));
   const ver = botao('Abrir a atendente ideal', 'abrir', 'btn mini'); ver.onclick = () => verNoMapa('a:ideal');
   const caso = botao('Ver um caso anônimo', 'abrir'); caso.disabled = !r || !r.cases; caso.title = 'Abre o atendimento mais recente como o agente o recebe: sem nome, CPF, telefone nem contrato.';
   caso.onclick = () => agir(caso, async () => {
@@ -785,6 +811,7 @@ async function gavetaAgenteRh() {
       : el('p', { className: 'erro', textContent: `A ligação com a IA Pontual não respondeu: ${erro}` }),
     el('div', { className: 'botoes' }, ver, caso),
     questoes,
+    personas,
     secao('O que ele tem', el('div', { className: 'lista-simples' },
       linha('Ligação com a Central (api)', r ? 'Funcionando' : 'Sem resposta', r ? 'active' : 'error'),
       linha('Atendente ideal (soma dos pontos fortes)', pronta ? 'Pronta' : 'Aguardando perfis', pronta ? 'active' : 'pending'),
@@ -831,6 +858,35 @@ async function gavetaIdeal() {
     ])) : null,
     p && p.destaques && p.destaques.length ? secao('O que vem de cada atendente', el('ul', { className: 'pontos' }, ...p.destaques.map((x) => el('li', {}, el('b', { textContent: `${x.atendente}: ` }), x.ponto_forte)))) : null,
     p ? el('p', { className: 'nota', textContent: `Montado pela IA a partir dos perfis de ${nomes(r.sources)}. Atualizado sozinho quando o perfil de alguma atendente muda. Ainda não é usada no atendimento. Esta leitura ficou registrada na auditoria.` }) : null);
+}
+
+// Uma persona de cliente da Central de RH: só leitura (aprovar e rejeitar é lá).
+const PERSONA_CAMPOS = { ageRange: 'Faixa etária', benefitType: 'Benefício', marginSituation: 'Margem', product: 'Produto', temperament: 'Temperamento', typicalObjection: 'Objeção típica', difficulty: 'Dificuldade' };
+async function gavetaPersona(id) {
+  const chave = `p:${id}`, titulo = 'Persona de cliente';
+  gaveta(chave, topoGaveta(selo('attendant', 'Agente RH')), el('h2', { textContent: titulo }), el('p', { className: 'nota', textContent: 'Carregando…' }));
+  let r;
+  try { r = await api('GET', '/rh/personas'); } catch (e) { if (E.gaveta === chave) gaveta(chave, topoGaveta(), el('h2', { textContent: titulo }), el('p', { className: 'erro', textContent: e.message })); return; }
+  if (E.gaveta !== chave) return;
+  const p = r.personas.find((x) => x.id === id);
+  if (!p) { gaveta(chave, topoGaveta(), el('h2', { textContent: titulo }), vazio('Persona não encontrada', 'Ela pode ter sido trocada pela Central de RH. Atualize a página.')); return; }
+  const perfil = Object.entries(p.profile || {}).filter(([, v]) => v !== null && v !== '' && typeof v !== 'object');
+  gaveta(chave,
+    topoGaveta(selo('attendant', 'Agente RH'), selo(PERSONA_ESTADO[p.status] || 'pending', PERSONA_SITUACAO[p.status] || p.status)),
+    el('h2', { textContent: `${titulo} ${p.code}` }),
+    p.scenario ? el('p', { className: 'frase', textContent: p.scenario }) : null,
+    el('dl', { className: 'dados' },
+      p.temperament ? dado('Temperamento', p.temperament) : null,
+      p.difficulty ? dado('Dificuldade', `${p.difficulty} de 3`) : null,
+      dado('Situação', PERSONA_SITUACAO[p.status] || p.status),
+      p.decidedBy ? dado(p.status === 'rejected' ? 'Rejeitada por' : 'Aprovada por', p.decidedBy) : null,
+      p.decidedAt ? dado('Decidida em', quando(p.decidedAt)) : null,
+      dado('Enviada por', p.updatedBy || 'Central de RH'), dado('Atualizada em', quando(p.updatedAt))),
+    p.reason ? el('p', { className: 'aviso', textContent: `Motivo: ${p.reason}` }) : null,
+    p.typicalObjection ? secao('Objeção típica', el('p', { className: 'frase', textContent: p.typicalObjection })) : null,
+    p.text ? secao('Descrição', el('p', { className: 'frase', textContent: p.text })) : null,
+    perfil.length ? secao('Perfil', el('dl', { className: 'dados' }, ...perfil.map(([k, v]) => dado(PERSONA_CAMPOS[k] || k, String(v))))) : null,
+    el('p', { className: 'nota', textContent: 'Persona sintética: não é um cliente real. Gerada, aprovada ou rejeitada na Central de RH, que manda para cá; aqui é só leitura. A assistente das atendentes, a análise e o cliente simulado não leem as personas guardadas.' }));
 }
 
 async function montarIdeal(alvo) {
