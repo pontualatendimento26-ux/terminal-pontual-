@@ -27,8 +27,11 @@ function desenharAprovar() {
   const c = E.crm;
   if (!c) { $('v-aprovar').replaceChildren(el('p', { className: 'nota', textContent: 'Carregando…' })); carregarCrm(); return; }
   const nomeDe = (r) => r.attendant || SEM_ATENDENTE;
+  // Separação por tipo: falta da atendente (sem kind), clientes perdidos e valor liberado do SIAPE.
+  E.aprovarTipo ??= '';
+  const daFila = c.pending.filter((r) => !E.aprovarTipo || tipoDe(r) === E.aprovarTipo);
   const grupos = new Map();
-  for (const r of c.pending) { const n = nomeDe(r); if (!grupos.has(n)) grupos.set(n, []); grupos.get(n).push(r); }
+  for (const r of daFila) { const n = nomeDe(r); if (!grupos.has(n)) grupos.set(n, []); grupos.get(n).push(r); }
   const nomes = [...grupos.keys()].sort((a, b) => (a === SEM_ATENDENTE) - (b === SEM_ATENDENTE) || grupos.get(b).length - grupos.get(a).length || a.localeCompare(b));
   if (E.aprovarFiltro && !grupos.has(E.aprovarFiltro)) E.aprovarFiltro = '';
   const aprendeu = new Map((c.learned || []).map((l) => [l.attendant || SEM_ATENDENTE, l]));
@@ -36,9 +39,11 @@ function desenharAprovar() {
   const totalCorrigido = (c.learned || []).reduce((s, l) => s + (l.edited || 0), 0);
   const perdidos = c.pending.filter((r) => r.kind === 'perdido').length;
   const margens = c.pending.filter((r) => r.kind === 'margem').length;
+  const faltas = c.pending.filter((r) => tipoDe(r) === 'falta').length;
 
   const numeros = el('div', { className: 'numeros' },
     tile(c.pending.length, 'Esperando aprovação', c.pending.length ? 'Confira, corrija e aprove para enviar' : 'Nada na fila agora', c.pending.length > 0),
+    tile(faltas, 'Atendente faltou na fila', 'Respostas no lugar de quem faltou'),
     tile(perdidos, 'Clientes perdidos na fila', 'Retomadas escritas pela IA'),
     tile(margens, 'Valor liberado na fila', 'Primeiras mensagens do SIAPE'),
     tile(totalAprendido, 'Respostas aprovadas', totalAprendido ? 'Cada uma vira exemplo para a IA' : 'A primeira já começa a ensinar'),
@@ -49,9 +54,28 @@ function desenharAprovar() {
   $('v-aprovar').replaceChildren(
     numeros,
     c.enabled ? null : el('p', { className: 'aviso', textContent: 'A IA está desligada para o CRM. Ligue em Clientes do CRM para ela voltar a escrever.' }),
+    segmentoTipo(c.pending),
     el('div', { className: 'apr-layout' },
       el('div', { className: 'apr-lateral' }, cartaoAtendentes(c, nomes, grupos, aprendeu), cartaoPerdidos(c), cartaoEtiquetas(c), cartaoComoFunciona()),
-      carrosselConversas(lista, E.aprovarFiltro || 'Todas as atendentes', aprendeu.get(E.aprovarFiltro))));
+      carrosselConversas(lista, E.aprovarFiltro || 'Todas as atendentes', aprendeu.get(E.aprovarFiltro), E.aprovarTipo ? { vazio: VAZIO_TIPO[E.aprovarTipo] } : {})));
+}
+
+const TIPOS_FILA = { '': 'Todas', falta: 'Atendente faltou', perdido: 'Clientes perdidos', margem: 'Valor liberado' };
+const VAZIO_TIPO = {
+  falta: ['Nenhuma resposta de falta esperando', 'Quando uma atendente for marcada como ausente, as respostas da IA para os clientes dela aparecem aqui.'],
+  perdido: ['Nenhum cliente perdido esperando', 'As retomadas que a IA escrever para clientes sem resposta aparecem aqui.'],
+  margem: ['Nenhum valor liberado esperando', 'As primeiras mensagens do SIAPE aparecem aqui.'],
+};
+function tipoDe(r) { return r.kind === 'perdido' || r.kind === 'margem' ? r.kind : 'falta'; }
+
+// Botões que separam a fila por tipo, com a quantidade de cada um.
+function segmentoTipo(pendentes) {
+  return el('div', { className: 'segmento apr-tipos', role: 'group', 'aria-label': 'Tipo de mensagem' }, ...Object.entries(TIPOS_FILA).map(([v, rotulo]) => {
+    const n = v ? pendentes.filter((r) => tipoDe(r) === v).length : pendentes.length;
+    const b = el('button', { type: 'button', 'aria-pressed': String(E.aprovarTipo === v), textContent: `${rotulo} (${mil(n)})` });
+    b.onclick = () => { E.aprovarTipo = v; E.aprovarFiltro = ''; E.carrosselId = null; desenharAprovar(); };
+    return b;
+  }));
 }
 
 // Caixa com uma conversa por vez: a rolagem encaixa de cartão em cartão (scroll snap), com setas e contador.
@@ -112,7 +136,7 @@ function cartaoAtendentes(c, nomes, grupos, aprendeu) {
     b.onclick = () => { E.aprovarFiltro = valor; desenharAprovar(); };
     return b;
   };
-  const itens = [linha('', 'Todas as atendentes', c.pending.length, `${plural(nomes.length, 'atendente com fila', 'atendentes com fila')}`)];
+  const itens = [linha('', 'Todas as atendentes', nomes.reduce((t, n) => t + grupos.get(n).length, 0), `${plural(nomes.length, 'atendente com fila', 'atendentes com fila')}`)];
   for (const n of nomes) {
     const l = aprendeu.get(n);
     itens.push(linha(n, n, grupos.get(n).length, l ? `${plural(l.approved, 'aprovada', 'aprovadas')} até agora` : 'ainda sem aprovadas'));
@@ -218,7 +242,7 @@ function cartaoCrm(r, editavel) {
   const tempo = r.sentAt ? `enviada ${quando(r.sentAt)}` : r.waitingSince ? `sem resposta desde ${quando(r.waitingSince)}` : `escrita ${quando(r.createdAt)}`;
   const margem = r.kind === 'margem';
   const selos = el('div', { className: 'msg-selos' },
-    r.kind === 'perdido' ? selo('pending', 'Cliente perdido') : margem ? selo('system', 'Valor liberado') : null,
+    r.kind === 'perdido' ? selo('pending', 'Cliente perdido') : margem ? selo('system', 'Valor liberado') : r.kind ? null : selo('system', 'Atendente faltou'),
     editavel && r.waitingSince ? selo('error liso', `esperando ${espera(r.waitingSince)}`) : selo(classe, rotulo),
     el('small', { textContent: tempo }));
   const partes = [

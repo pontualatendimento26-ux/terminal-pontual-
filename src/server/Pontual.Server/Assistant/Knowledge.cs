@@ -15,7 +15,7 @@ public static class KnowledgeLimits
 {
     /// <summary>Tamanho máximo de um conhecimento (um documento longo cabe; um livro inteiro deve ser dividido).</summary>
     public const int Item = 600_000;
-    public const int All = 12_000_000;
+    public const int All = 50_000_000;
     public const int Items = 2000;
     public const int Upload = 20 * 1024 * 1024;
 

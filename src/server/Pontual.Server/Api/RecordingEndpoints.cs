@@ -92,7 +92,59 @@ public sealed class RecordingStore(IConfiguration configuration, ILogger<Recordi
     {
         var local = DateTime.SpecifyKind(recording.StartedAt, DateTimeKind.Utc).ToLocalTime();
         return Path.Combine(local.ToString("yyyy-MM", CultureInfo.InvariantCulture), local.ToString("dd", CultureInfo.InvariantCulture),
-            recording.DeviceId.ToString("N"), $"{local:HHmmss}-{recording.Id:N}.pgr");
+            FolderName(recording), $"{local:HHmmss}-{recording.Id:N}.pgr");
+    }
+
+    /// <summary>Pasta de cada computador com o nome da atendente (pedido do dono); sem nome, o código do computador.</summary>
+    internal static string FolderName(ScreenRecording recording)
+    {
+        var invalid = Path.GetInvalidFileNameChars();
+        var name = new string((recording.AttendantName ?? "").Select(c => invalid.Contains(c) ? '_' : c).ToArray()).Trim().TrimEnd('.');
+        return name.Length == 0 ? recording.DeviceId.ToString("N") : name.Length > 60 ? name[..60].Trim() : name;
+    }
+
+    /// <summary>Move as gravações que ainda estão na pasta com o código do computador para a pasta com o nome da atendente.</summary>
+    public async Task<int> RenameFoldersAsync(PontualDb db, CancellationToken ct)
+    {
+        var moved = 0;
+        foreach (var recording in await db.ScreenRecordings.ToListAsync(ct))
+        {
+            var wanted = FileName(recording);
+            if (string.Equals(wanted, recording.File, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var from = Path.Combine(Root, recording.File);
+            var to = Path.Combine(Root, wanted);
+            try
+            {
+                if (File.Exists(from))
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+                    File.Move(from, to, overwrite: false);
+                }
+                else if (!File.Exists(to))
+                {
+                    continue;
+                }
+
+                recording.File = wanted;
+                moved++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(ex, "Não foi possível mover a gravação {File} para a pasta da atendente.", recording.File);
+            }
+        }
+
+        if (moved > 0)
+        {
+            await db.SaveChangesAsync(ct);
+            RemoveEmptyFolders(Root);
+        }
+
+        return moved;
     }
 
     /// <summary>Onde o vídeo do dia vai sendo montado enquanto as partes chegam.</summary>
@@ -364,6 +416,20 @@ public sealed class RecordingCleanup(IServiceProvider services, RecordingStore s
         try
         {
             await Task.Delay(TimeSpan.FromMinutes(2), time, stoppingToken);
+            try
+            {
+                await using var scope = services.CreateAsyncScope();
+                var moved = await store.RenameFoldersAsync(scope.ServiceProvider.GetRequiredService<PontualDb>(), stoppingToken);
+                if (moved > 0)
+                {
+                    logger.LogInformation("Gravações: {Count} arquivos movidos para a pasta com o nome da atendente.", moved);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                logger.LogError(ex, "Não foi possível mover as gravações para as pastas com o nome das atendentes.");
+            }
+
             while (!stoppingToken.IsCancellationRequested)
             {
                 try
@@ -738,13 +804,24 @@ public static class RecordingEndpoints
         }));
     }
 
-    private static async Task<IResult> VideoAsync(Guid id, HttpContext context, PontualDb db, RecordingStore store, CancellationToken ct)
+    private static async Task<IResult> VideoAsync(Guid id, bool? download, HttpContext context, PontualDb db, RecordingStore store, AuditWriter audit, CancellationToken ct)
     {
         var recording = await db.ScreenRecordings.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct)
             ?? throw ApiError.NotFound("Trecho não encontrado. Ele pode ter passado do prazo de 3 meses.");
         var video = await store.OpenAsync(db, recording, ct);
         context.Response.Headers.CacheControl = "private, no-store";
-        return Results.Stream(video, "video/mp4", enableRangeProcessing: true);
+        if (download != true)
+        {
+            return Results.Stream(video, "video/mp4", enableRangeProcessing: true);
+        }
+
+        // Baixar o MP4 normal (o arquivo na pasta continua cifrado); fica na auditoria quem baixou.
+        var admin = context.Admin();
+        var local = DateTime.SpecifyKind(recording.StartedAt, DateTimeKind.Utc).ToLocalTime();
+        var name = RecordingStore.FolderName(recording);
+        await audit.SaveAsync(db, AuditInfo.By(admin, "recording.download",
+            $"{admin.Name} baixou o vídeo da tela de {name} do dia {local:dd/MM/yyyy}", "device", recording.DeviceId), cancellationToken: ct);
+        return Results.Stream(video, "video/mp4", $"{name} {local:yyyy-MM-dd HH'h'mm}.mp4", enableRangeProcessing: true);
     }
 }
 

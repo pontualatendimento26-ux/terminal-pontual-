@@ -1058,7 +1058,7 @@ async function abrirGravacoes(d, nome) {
   const dizer = (m) => { estado.textContent = m; estado.hidden = false; video.hidden = true; };
   const limparVideo = () => { video.pause(); video.removeAttribute('src'); video.load(); atual = -1; carregado = null; };
   const relogio = (ms) => new Date(ms).toLocaleTimeString('pt-BR');
-  const controles = (ligar) => { [barra, botao, veloc].forEach((c) => { c.disabled = !ligar; }); };
+  const controles = (ligar) => { [barra, botao, veloc, $('grav-baixar')].forEach((c) => { c.disabled = !ligar; }); };
   $('t-grav').textContent = `Gravação da tela de ${texto(nome) || 'atendente'}`;
   $('grav-sub').textContent = 'Um vídeo por dia, das 7h às 18h (ou desde que o computador ligou). Arraste a barra para ir a qualquer horário. Os trechos em cinza são de computador desligado. Abrir um dia fica registrado na auditoria.';
   dia.replaceChildren(); $('grav-info').textContent = ''; hora.textContent = '--:--:--';
@@ -1116,6 +1116,13 @@ async function abrirGravacoes(d, nome) {
   barra.oninput = () => { arrastando = true; hora.textContent = relogio(inicio + Number(barra.value) * 1000); };
   barra.onchange = () => { arrastando = false; irPara(inicio + Number(barra.value) * 1000, !video.paused || atual < 0); };
   $('grav-cheia').onclick = () => { video.requestFullscreen?.().catch(() => {}); };
+  // Baixa o MP4 normal do vídeo que está tocando (o arquivo na pasta continua cifrado; o download fica na auditoria).
+  $('grav-baixar').onclick = () => {
+    const t = trechos[atual >= 0 ? atual : 0];
+    if (!t) return;
+    const a = el('a', { href: `/api/v1/recordings/${encodeURIComponent(t.id)}/video?download=true` });
+    document.body.append(a); a.click(); a.remove();
+  };
 
   const carregarDia = async () => {
     trechos = []; limparVideo(); controles(false); faixa.style.background = '';
