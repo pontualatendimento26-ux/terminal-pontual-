@@ -32,6 +32,7 @@ public sealed class PontualDb(DbContextOptions<PontualDb> options) : DbContext(o
     public DbSet<AttendantInsightSnapshot> AttendantInsightHistory => Set<AttendantInsightSnapshot>();
     public DbSet<ManualVersion> ManualVersions => Set<ManualVersion>();
     public DbSet<RhApiKey> RhApiKeys => Set<RhApiKey>();
+    public DbSet<RhToken> RhTokens => Set<RhToken>();
     public DbSet<CrmOutcome> CrmOutcomes => Set<CrmOutcome>();
     public DbSet<RhQuestion> RhQuestions => Set<RhQuestion>();
     public DbSet<RhClientPersona> RhPersonas => Set<RhClientPersona>();
@@ -141,6 +142,11 @@ public sealed class PontualDb(DbContextOptions<PontualDb> options) : DbContext(o
         });
 
         modelBuilder.Entity<RhApiKey>(e => e.HasIndex(k => k.KeyHash).IsUnique());
+        modelBuilder.Entity<RhToken>(e =>
+        {
+            e.HasIndex(t => t.TokenHash).IsUnique();
+            e.HasIndex(t => t.IssuedAt);
+        });
 
         modelBuilder.Entity<CrmOutcome>(e =>
         {

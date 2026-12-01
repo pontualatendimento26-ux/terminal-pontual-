@@ -37,7 +37,7 @@ public static class RhKeys
         }
 
         var token = header[Scheme.Length..].Trim();
-        return token.StartsWith(Prefix, StringComparison.Ordinal) ? token : null;
+        return token.StartsWith(Prefix, StringComparison.Ordinal) || token.StartsWith(RhVault.Prefix, StringComparison.Ordinal) ? token : null;
     }
 
     public static (RhApiKey Key, string Token) Create(string name, Admin admin, DateTime now)

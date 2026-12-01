@@ -304,6 +304,10 @@ public sealed class TextSetting
 {
     /// <summary>Chave da API da IA, guardada cifrada (ver <c>AssistantSecrets</c>).</summary>
     public const string AssistantApiKey = "assistant.apiKey";
+    /// <summary>"1" faz o cofre da Central de RH exigir um token de uso único em cada requisição (a chave fixa só pede o token).</summary>
+    public const string RhRequireToken = "rh.requireToken";
+    /// <summary>IPs de onde a chave e os tokens da Central de RH são aceitos, separados por vírgula; vazio = qualquer um.</summary>
+    public const string RhAllowedIps = "rh.allowedIps";
     public const string AssistantModel = "assistant.model";
     /// <summary>Orientações gerais da Pontual, válidas para todas as atendentes.</summary>
     public const string AssistantInstructions = "assistant.instructions";
@@ -675,6 +679,21 @@ public sealed class RhApiKey
     public string CreatedBy { get; set; } = "";
     public DateTime? RevokedAt { get; set; }
     public DateTime? LastUsedAt { get; set; }
+}
+
+/// <summary>Um token de uso único emitido pelo cofre da Central de RH (ver <c>RhVault</c>). Só o resumo criptográfico fica guardado.</summary>
+public sealed class RhToken
+{
+    public Guid Id { get; set; }
+    public Guid KeyId { get; set; }
+    public string KeyName { get; set; } = "";
+    public string TokenHash { get; set; } = "";
+    public DateTime IssuedAt { get; set; }
+    public DateTime ExpiresAt { get; set; }
+    public string IssuedIp { get; set; } = "";
+    public DateTime? UsedAt { get; set; }
+    public string? UsedRoute { get; set; }
+    public string? UsedIp { get; set; }
 }
 
 /// <summary>

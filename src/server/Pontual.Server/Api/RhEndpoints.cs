@@ -51,6 +51,9 @@ public static partial class RhEndpoints
         api.MapGet("/rh/keys", KeysAsync).Panel(Access);
         api.MapPost("/rh/keys", CreateKeyAsync).Panel(Access);
         api.MapDelete("/rh/keys/{id:guid}", RevokeKeyAsync).Panel(Access);
+
+        // O cofre: token de uso único por requisição.
+        MapVault(api);
     }
 
     public const string AiRateLimit = "rh-ai";

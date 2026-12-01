@@ -109,8 +109,15 @@ builder.Services.AddRateLimiter(options =>
 
     // Rotas do RH que chamam a IA: teto por chave (ou por sessão do painel), para um laço não gastar o saldo.
     options.AddPolicy(RhEndpoints.AiRateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
-        "rh-ai:" + Secrets.Sha256(context.Request.Headers.Authorization.ToString() + context.Request.Cookies[AccountEndpoints.CookieName]),
+        // Com o cofre, cada pedido traz um token diferente: conta pela chave dona do token, não pelo cabeçalho.
+        "rh-ai:" + (context.Items[Pontual.Server.Rh.RhKeys.ItemKey] is RhApiKey rhKey ? rhKey.Id.ToString()
+            : Secrets.Sha256(context.Request.Headers.Authorization.ToString() + context.Request.Cookies[AccountEndpoints.CookieName])),
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
+
+    // O cofre: tokens de uso único da Central de RH, até 300 por minuto por chave.
+    options.AddPolicy(RhEndpoints.TokenRateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
+        "rh-token:" + (context.Items[Pontual.Server.Rh.RhKeys.ItemKey] is RhApiKey tokenKey ? tokenKey.Id.ToString() : "?"),
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 300, Window = TimeSpan.FromMinutes(1) }));
 
     // Cada pergunta à assistente custa uma chamada paga à IA: o teto por máquina é bem mais baixo.
     options.AddPolicy(AssistantEndpoints.RateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
@@ -198,10 +205,8 @@ app.Use(async (context, next) =>
     // A Central de RH entra com a chave de API, e só nas rotas do RH marcadas para isso.
     if (endpoint?.Metadata.GetMetadata<Pontual.Server.Rh.RhKeyRoute>() is not null && Pontual.Server.Rh.RhKeys.Token(context) is { } rhToken)
     {
-        context.Items[Pontual.Server.Rh.RhKeys.ItemKey] = await Pontual.Server.Rh.RhKeys.FindAsync(
-                context.RequestServices.GetRequiredService<PontualDb>(), rhToken,
-                context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime, context.RequestAborted)
-            ?? throw new ApiError(StatusCodes.Status401Unauthorized, "Chave de API do RH inválida ou revogada.");
+        // O cofre confere o IP, gasta o token de uso único ou, com a chave fixa, só deixa pedir token quando o token é exigido.
+        context.Items[Pontual.Server.Rh.RhKeys.ItemKey] = await Pontual.Server.Rh.RhVault.AuthenticateAsync(context, endpoint, rhToken, context.RequestAborted);
     }
     else if (endpoint?.Metadata.GetMetadata<PanelRoute>() is { } panel)
     {

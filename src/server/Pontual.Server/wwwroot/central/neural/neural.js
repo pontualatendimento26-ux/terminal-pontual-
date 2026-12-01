@@ -756,8 +756,9 @@ async function gavetaAgenteRh() {
   let r = null, erro = '';
   try { r = await api('GET', '/rh'); } catch (e) { erro = e.message; }
   // O banco de questões que a Central de RH envia. Fica à parte da base de conhecimento (tem gabarito).
-  let q = null;
+  let q = null, v = null;
   try { q = await api('GET', '/rh/questions'); } catch { /* a seção avisa */ }
+  try { v = await api('GET', '/rh/vault'); } catch { /* a seção avisa */ }
   if (E.gaveta !== 'rh') return;
   const TIPO_QUESTAO = { multiple_choice: 'Múltipla escolha', written: 'Escrita' };
   const abrirQuestao = (x) => {
@@ -812,6 +813,7 @@ async function gavetaAgenteRh() {
     el('div', { className: 'botoes' }, ver, caso),
     questoes,
     personas,
+    secaoCofre(v),
     secao('O que ele tem', el('div', { className: 'lista-simples' },
       linha('Ligação com a Central (api)', r ? 'Funcionando' : 'Sem resposta', r ? 'active' : 'error'),
       linha('Atendente ideal (soma dos pontos fortes)', pronta ? 'Pronta' : 'Aguardando perfis', pronta ? 'active' : 'pending'),
@@ -821,6 +823,48 @@ async function gavetaAgenteRh() {
       linha('Nota final e decisão do RH', 'A construir', 'disabled'),
       linha('Mapa de forças e lacunas da equipe', 'A construir', 'disabled'))),
     el('p', { className: 'nota', textContent: 'Este círculo só aparece para o superadministrador.' }));
+}
+
+// ------------------------------------------------- cofre da Central de RH
+// A chave fixa do Erick só pede token; cada token vale uma requisição e vence em 2 minutos. Tudo fica registrado.
+const TOKEN_ESTADO = { used: ['active', 'Usado'], waiting: ['pending', 'Aguardando uso'], expired: ['disabled', 'Venceu sem uso'] };
+function secaoCofre(v) {
+  if (!v) return secao('Cofre de tokens', el('p', { className: 'erro', textContent: 'O cofre não pôde ser lido agora.' }));
+  const reabrir = () => gavetaAgenteRh();
+  const exige = el('input', { type: 'checkbox', checked: v.requireToken });
+  const ips = el('input', { className: 'campo', value: v.allowedIps.join(', '), placeholder: 'Ex.: 192.168.0.249', 'aria-label': 'IPs liberados para a Central de RH' });
+  const salvar = botao('Salvar o cofre', 'salvar', 'btn mini');
+  salvar.onclick = async () => { if (await agir(salvar, () => api('PUT', '/rh/vault', { requireToken: exige.checked, allowedIps: ips.value }), 'Cofre salvo.')) reabrir(); };
+  const nova = botao('Criar chave', 'mais', 'btn mini');
+  nova.onclick = async () => {
+    const nome = prompt('Nome da chave (ex.: Central de RH do Erick):', 'Central de RH');
+    if (!nome) return;
+    const r = await agir(nova, () => api('POST', '/rh/keys', { name: nome }));
+    if (!r) return;
+    $('texto-titulo').textContent = `Chave "${r.info.name}"`;
+    $('texto-sub').textContent = 'Copie agora e entregue ao Erick por um canal seguro (nunca no Trello). Ela não aparece de novo.';
+    $('texto-corpo').textContent = r.key; $('dlg-texto').showModal(); reabrir();
+  };
+  const chaves = v.keys.map((k) => {
+    const revogar = botao('Revogar', 'lixo', 'btn mini'); revogar.hidden = !k.active;
+    revogar.onclick = async () => { if (confirm(`Revogar a chave "${k.name}"? A Central de RH para de conseguir tokens com ela.`) && await agir(revogar, () => api('DELETE', `/rh/keys/${k.id}`), 'Chave revogada.')) reabrir(); };
+    return el('div', {}, el('i', { className: 'ponto', style: `--c:${MAPA_CORES.agente}` }),
+      el('span', { className: 'nome', textContent: `${k.name} · ${k.prefix}… · ${k.lastUsedAt ? `último uso ${quando(k.lastUsedAt)}` : 'nunca usada'}` }),
+      selo(`${k.active ? 'active' : 'disabled'} liso`, k.active ? 'Ativa' : 'Revogada'), revogar);
+  });
+  const tokens = v.tokens.slice(0, 30).map((t) => {
+    const [classe, nome] = TOKEN_ESTADO[t.state] || ['pending', t.state];
+    return el('div', { title: `Emitido para ${t.issuedIp || '?'}${t.usedIp ? `, usado por ${t.usedIp}` : ''}` }, el('i', { className: 'ponto', style: `--c:${MAPA_CORES.agente}` }),
+      el('span', { className: 'nome', textContent: `${quando(t.issuedAt)} · ${t.key}${t.route ? ` · ${t.route}` : ''}` }), selo(`${classe} liso`, nome));
+  });
+  return secao('Cofre de tokens',
+    el('p', { className: 'frase', textContent: `A Central de RH guarda uma chave fixa que serve só para pedir token. Cada requisição usa um token novo, que vale uma vez e vence em ${Math.round(v.lifetimeSeconds / 60)} minutos.` }),
+    el('label', {}, exige, ' Exigir token em toda requisição (a chave sozinha deixa de abrir as rotas)'),
+    el('p', { className: 'nota', textContent: 'IPs liberados (separados por vírgula; vazio libera qualquer IP):' }), ips,
+    el('div', { className: 'botoes' }, salvar, nova),
+    chaves.length ? el('div', { className: 'lista-simples' }, ...chaves) : el('p', { className: 'nota', textContent: 'Nenhuma chave criada ainda.' }),
+    el('p', { className: 'nota', textContent: `${plural(v.issuedToday, 'token emitido', 'tokens emitidos')} nas últimas 24 horas. Os registros ficam 90 dias.` }),
+    tokens.length ? el('div', { className: 'lista-simples' }, ...tokens) : el('p', { className: 'nota', textContent: 'Nenhum token emitido ainda.' }));
 }
 
 // ------------------------------------------------- atendente ideal

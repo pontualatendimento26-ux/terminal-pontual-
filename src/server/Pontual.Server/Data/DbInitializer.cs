@@ -51,7 +51,7 @@ public static partial class DbInitializer
             "TextSettings", "AssistantScripts", "AssistantProfiles", "AssistantMessages",
             "KnowledgeLinks", "KnowledgeSuggestions", "AssistantFeedback", "AttendantInsights", "WhatsAppCaptures", "CoverageReplies",
             "ChromeSites", "ChromeDeviceSites", "AppDecisions", "DeviceApps", "AssistantUsage", "ScreenRecordings", "CrmEvents", "CrmReplies",
-            "NexusConsultas", "SavedTexts", "StickyNotes", "AttendantInsightHistory", "ManualVersions", "RhApiKeys", "CrmOutcomes", "RhQuestions", "RhPersonas",
+            "NexusConsultas", "SavedTexts", "StickyNotes", "AttendantInsightHistory", "ManualVersions", "RhApiKeys", "CrmOutcomes", "RhQuestions", "RhPersonas", "RhTokens",
         ];
 
         foreach (var statement in Statements(db))
