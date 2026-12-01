@@ -1,11 +1,11 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Pontual.Domain.Audit;
 using Pontual.Server.Api;
 using Pontual.Server.Assistant;
 
 namespace Pontual.Server.Data;
 
-public static class DbInitializer
+public static partial class DbInitializer
 {
     private const string Banks = "Bancos e promotoras";
     private const string Communication = "Comunicação";
@@ -51,7 +51,7 @@ public static class DbInitializer
             "TextSettings", "AssistantScripts", "AssistantProfiles", "AssistantMessages",
             "KnowledgeLinks", "KnowledgeSuggestions", "AssistantFeedback", "AttendantInsights", "WhatsAppCaptures", "CoverageReplies",
             "ChromeSites", "ChromeDeviceSites", "AppDecisions", "DeviceApps", "AssistantUsage", "ScreenRecordings", "CrmEvents", "CrmReplies",
-            "NexusConsultas", "SavedTexts", "StickyNotes",
+            "NexusConsultas", "SavedTexts", "StickyNotes", "AttendantInsightHistory", "ManualVersions", "RhApiKeys", "CrmOutcomes", "RhQuestions", "RhPersonas", "RhTokens",
         ];
 
         foreach (var statement in Statements(db))
@@ -104,11 +104,13 @@ public static class DbInitializer
         try
         {
             await using var command = connection.CreateCommand();
-            command.CommandText = $"PRAGMA table_info(\"{table}\")";
+            command.CommandText = db.Database.IsNpgsql()
+                ? $"SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = '{table}'"
+                : $"PRAGMA table_info(\"{table}\")";
             await using var reader = await command.ExecuteReaderAsync();
             while (await reader.ReadAsync())
             {
-                existing.Add(reader.GetString(1));
+                existing.Add(reader.GetString(db.Database.IsNpgsql() ? 0 : 1));
             }
         }
         finally
@@ -132,17 +134,18 @@ public static class DbInitializer
                 continue;
             }
 
-            // O SQLite só aceita acrescentar coluna obrigatória se ela tiver um valor padrão.
+            // Coluna obrigatória acrescentada numa tabela com linhas precisa de um valor padrão.
             if (line.Contains("NOT NULL", StringComparison.Ordinal) && !line.Contains("DEFAULT", StringComparison.Ordinal))
             {
-                line += line.Contains(" INTEGER", StringComparison.Ordinal) ? " DEFAULT 0" : " DEFAULT ''";
+                line += DefaultFor(line, db.Database.IsNpgsql());
             }
 
             await RunAsync(db, $"ALTER TABLE \"{table}\" ADD COLUMN {line}");
             addedNow.Add(name);
         }
 
-        if (table != "AssistantScripts" || addedNow.Count == 0)
+        // Os acertos abaixo são de bancos SQLite antigos; o Postgres já nasce com todas as colunas.
+        if (table != "AssistantScripts" || addedNow.Count == 0 || db.Database.IsNpgsql())
         {
             return;
         }
@@ -167,6 +170,46 @@ public static class DbInitializer
 
             await db.SaveChangesAsync();
         }
+    }
+
+    private static string DefaultFor(string line, bool postgres)
+    {
+        if (!postgres)
+        {
+            return line.Contains(" INTEGER", StringComparison.Ordinal) ? " DEFAULT 0" : " DEFAULT ''";
+        }
+
+        var type = line[(line.IndexOf('"', 1) + 1)..].Trim().Split(' ')[0];
+        return type switch
+        {
+            "integer" or "bigint" or "smallint" or "numeric" or "double" or "real" => " DEFAULT 0",
+            "boolean" => " DEFAULT FALSE",
+            "uuid" => " DEFAULT '00000000-0000-0000-0000-000000000000'",
+            "timestamp" => " DEFAULT '0001-01-01 00:00:00'",
+            "bytea" => " DEFAULT ''::bytea",
+            _ => " DEFAULT ''",
+        };
+    }
+
+    /// <summary>
+    /// O histórico do perfil começou depois dos perfis: quem já tem perfil e ainda não tem nenhuma linha no
+    /// histórico ganha a primeira, com o perfil atual e a data em que ele foi escrito (dado real, não estimado).
+    /// </summary>
+    private static async Task StartInsightHistoryAsync(PontualDb db)
+    {
+        var have = await db.AttendantInsightHistory.Select(s => s.DeviceId).Distinct().ToListAsync();
+        var missing = await db.AttendantInsights.AsNoTracking().Where(i => i.ProfileJson != "" && !have.Contains(i.DeviceId)).ToListAsync();
+        if (missing.Count == 0)
+        {
+            return;
+        }
+
+        db.AttendantInsightHistory.AddRange(missing.Select(i => new AttendantInsightSnapshot
+        {
+            DeviceId = i.DeviceId, At = i.UpdatedAt, ProfileJson = i.ProfileJson, Model = i.Model,
+            MessagesAnalyzed = i.MessagesAnalyzed, WhatsAppAnalyzed = i.WhatsAppAnalyzed, CrmAnalyzed = i.CrmAnalyzed,
+        }));
+        await db.SaveChangesAsync();
     }
 
     /// <summary>"Finanto - INSS" → ("Finanto", "INSS"). Sem o separador, nada é deduzido.</summary>
@@ -220,6 +263,127 @@ public static class DbInitializer
             db,
             new AuditInfo(ActorType.System, null, "Sistema", "assistant.script.seed",
                 $"Sistema cadastrou os {added} roteiros iniciais da assistente"));
+    }
+
+    /// <summary>
+    /// Aplica as respostas que o Claude escreveu para as sugestões pendentes (pasta <c>respostas-aprendizado</c>,
+    /// um .json com id, resposta e detalhe). Só mexe em sugestão ainda pendente e cada arquivo entra uma vez;
+    /// a sugestão continua pendente e só vira conhecimento quando alguém aprova.
+    /// </summary>
+    private static async Task ApplyAnswersAsync(PontualDb db, IServiceProvider services)
+    {
+        var folder = Path.Combine(AppContext.BaseDirectory, "respostas-aprendizado");
+        if (!Directory.Exists(folder))
+        {
+            return;
+        }
+
+        var mark = await db.TextSettings.FirstOrDefaultAsync(s => s.Key == TextSetting.AssistantAnswersApplied);
+        var applied = new HashSet<string>((mark?.Value ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries), StringComparer.OrdinalIgnoreCase);
+        var now = services.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
+        var changed = 0;
+        foreach (var file in Directory.GetFiles(folder, "*.json").Order(StringComparer.Ordinal))
+        {
+            if (!applied.Add(Path.GetFileName(file)))
+            {
+                continue;
+            }
+
+            using var json = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(file));
+            foreach (var answer in json.RootElement.EnumerateArray())
+            {
+                if (!Guid.TryParse(answer.GetProperty("id").GetString(), out var id))
+                {
+                    continue;
+                }
+
+                var suggestion = await db.KnowledgeSuggestions.FirstOrDefaultAsync(s => s.Id == id);
+                if (suggestion is { Status: SuggestionStatus.Approved, ItemId: { } doneId }
+                    && answer.TryGetProperty("categoria", out var doneCategory) && (doneCategory.GetString() ?? "").Length > 0)
+                {
+                    // Já aprovada por alguém na tela: só completa a categoria do conhecimento, se ficou vazia.
+                    var done = await db.AssistantScripts.FirstOrDefaultAsync(s => s.Id == doneId && s.Category == "");
+                    if (done is not null)
+                    {
+                        done.Category = Input.Truncated(doneCategory.GetString()!, 60);
+                        changed++;
+                    }
+
+                    continue;
+                }
+
+                if (suggestion is not { Status: SuggestionStatus.Pending })
+                {
+                    continue;
+                }
+
+                var text = answer.GetProperty("resposta").GetString() ?? "";
+                if (text.Length > 0)
+                {
+                    suggestion.ProposedContent = text.Length > 20_000 ? text[..20_000] : text;
+                }
+
+                var detail = answer.GetProperty("detalhe").GetString() ?? "";
+                if (detail.Length > 0)
+                {
+                    suggestion.Detail = detail.Length > 4000 ? detail[..4000] : detail;
+                }
+
+                suggestion.UpdatedAt = now;
+                changed++;
+
+                // "aprovar": o dono mandou aprovar; vira conhecimento como no botão Aprovar da Central Neural.
+                if (answer.TryGetProperty("aprovar", out var approve) && approve.ValueKind == System.Text.Json.JsonValueKind.True
+                    && suggestion.ProposedContent.Length > 0 && await db.AssistantScripts.CountAsync() < KnowledgeLimits.Items)
+                {
+                    var newTitle = answer.TryGetProperty("titulo", out var t) ? t.GetString() ?? "" : "";
+                    if (newTitle.Length > 0)
+                    {
+                        suggestion.Title = Input.Truncated(newTitle, 120);
+                    }
+
+                    var newCategory = answer.TryGetProperty("categoria", out var cat) ? cat.GetString() ?? "" : "";
+                    if (newCategory.Length > 0)
+                    {
+                        suggestion.Category = Input.Truncated(newCategory, 60);
+                    }
+
+                    var item = new AssistantScript
+                    {
+                        Id = Guid.NewGuid(), Kind = KnowledgeKind.Knowledge, Title = Input.Truncated(suggestion.Title, 120),
+                        Content = suggestion.ProposedContent.Length > KnowledgeLimits.Item ? suggestion.ProposedContent[..KnowledgeLimits.Item] : suggestion.ProposedContent,
+                        Bank = Input.Truncated(suggestion.Bank, 80), Category = Input.Truncated(suggestion.Category, 60),
+                        CreatedAt = now, UpdatedAt = now, UpdatedByName = "Claude (a pedido do Paulo)", Source = "atendentes",
+                    };
+                    db.AssistantScripts.Add(item);
+                    suggestion.Status = SuggestionStatus.Approved;
+                    suggestion.ItemId = item.Id;
+                    suggestion.ReviewedAt = now;
+                    suggestion.ReviewedByName = "Claude (a pedido do Paulo)";
+                }
+            }
+        }
+
+        var value = string.Join('\n', applied.Order(StringComparer.Ordinal));
+        if (mark is null)
+        {
+            db.TextSettings.Add(new TextSetting { Key = TextSetting.AssistantAnswersApplied, Value = value });
+        }
+        else
+        {
+            mark.Value = value;
+        }
+
+        if (changed == 0)
+        {
+            await db.SaveChangesAsync();
+            return;
+        }
+
+        await services.GetRequiredService<AuditWriter>().SaveAsync(
+            db,
+            new AuditInfo(ActorType.System, null, "Sistema", "assistant.suggestion.answers",
+                $"Sistema aplicou {changed} resposta(s) do Claude às sugestões pendentes"));
     }
 
     /// <summary>
@@ -325,14 +489,21 @@ public static class DbInitializer
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PontualDb>();
 
-        var dataSource = db.Database.GetDbConnection().DataSource;
-        if (!string.IsNullOrEmpty(dataSource) && Path.GetDirectoryName(Path.GetFullPath(dataSource)) is { } directory)
+        var configuration = scope.ServiceProvider.GetRequiredService<IConfiguration>();
+        Directory.CreateDirectory(DataFolder.From(configuration).Path);
+
+        if (db.Database.IsNpgsql())
         {
-            Directory.CreateDirectory(directory);
+            // Primeira vez no Postgres: copia tudo do pontual.db antigo (que fica guardado como estava).
+            await SqliteImport.RunIfNeededAsync(db, DataFolder.SqlitePath(configuration),
+                scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Pontual.Postgres"));
+        }
+        else
+        {
+            await db.Database.EnsureCreatedAsync();
+            await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
         }
 
-        await db.Database.EnsureCreatedAsync();
-        await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
         await CreateMissingTablesAsync(db);
         await AddMissingColumnsAsync(db, "AssistantScripts");
         await AddMissingColumnsAsync(db, "AssistantMessages");
@@ -342,8 +513,12 @@ public static class DbInitializer
         await AddMissingColumnsAsync(db, "ScreenRecordings");
         await AddMissingColumnsAsync(db, "CrmEvents");
         await AddMissingColumnsAsync(db, "CrmReplies");
+        await StartInsightHistoryAsync(db);
+        await Pontual.Server.Rh.ManualHistory.StartAsync(db, scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime);
         await SeedScriptsAsync(db, scope.ServiceProvider);
         await SeedSystemsAsync(db, scope.ServiceProvider);
+        await ApplyAnswersAsync(db, scope.ServiceProvider);
+        await SeedAgreementsAsync(db, scope.ServiceProvider);
 
         if (!await db.Settings.AnyAsync(s => s.Key == Setting.ConfigVersion))
         {

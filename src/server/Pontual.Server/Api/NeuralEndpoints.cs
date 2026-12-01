@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using Pontual.Domain.Authorization;
@@ -22,11 +22,12 @@ public static class NeuralEndpoints
 
     private sealed record ItemBody(
         string? Kind, string? Title, string? Description, string? Category, string? Bank, string? Keywords,
-        string? Content, string? AiInstructions, string? Notes, bool? Enabled, bool? StaffOnly);
+        string? Content, string? AiInstructions, string? Notes, bool? Enabled, bool? StaffOnly,
+        string? Uf, int? SalesRank, string? SalesNote, Dictionary<string, string?>? Details);
     private sealed record LinkBody(Guid? From, Guid? To);
     private sealed record SuggestionBody(string? Title, string? Detail, string? ProposedContent, string? Bank, string? Category);
     private sealed record ApproveBody(string? CreateKind, Guid? ItemId, string? Title, string? Content, string? Bank, string? Category, string? Description);
-    private sealed record SettingsBody(bool? AutoAnalysis, bool? WhatsAppLearning, string? Manual);
+    private sealed record SettingsBody(bool? AutoAnalysis, bool? WhatsAppLearning, string? Manual, string? ManualNote = null);
 
     public static void Map(RouteGroupBuilder api)
     {
@@ -47,6 +48,7 @@ public static class NeuralEndpoints
         api.MapGet("/neural/suggestions", SuggestionsAsync).Panel(Access);
         api.MapPut("/neural/suggestions/{id:guid}", UpdateSuggestionAsync).Panel(Access);
         api.MapPost("/neural/suggestions/{id:guid}/approve", ApproveAsync).Panel(Access);
+        api.MapPost("/neural/suggestions/{id:guid}/draft", DraftSuggestionAsync).Panel(Access);
         api.MapPost("/neural/suggestions/{id:guid}/reject", (Guid id, HttpContext context, PontualDb db, AuditWriter audit, TimeProvider time, CancellationToken ct) =>
             DecideAsync(id, SuggestionStatus.Rejected, context, db, audit, time, ct)).Panel(Access);
         api.MapPost("/neural/suggestions/{id:guid}/reopen", (Guid id, HttpContext context, PontualDb db, AuditWriter audit, TimeProvider time, CancellationToken ct) =>
@@ -54,6 +56,9 @@ public static class NeuralEndpoints
 
         api.MapGet("/neural/attendants/{deviceId:guid}", AttendantAsync).Panel(Access);
         api.MapPost("/neural/attendants/{deviceId:guid}/analyze", AnalyzeAsync).Panel(Access);
+
+        api.MapGet("/neural/ideal", IdealAsync).Panel(Access);
+        api.MapPost("/neural/ideal/generate", GenerateIdealAsync).Panel(Access);
     }
 
     // ------------------------------------------------------------------ visão geral
@@ -78,9 +83,13 @@ public static class NeuralEndpoints
         fileSize = s.FileSize,
         fileStatus = s.FileStatus,
         fileError = s.FileError,
+        uf = s.Uf,
+        salesRank = s.SalesRank,
+        salesNote = s.SalesNote,
+        details = Agreements.Parse(s.DetailsJson),
     };
 
-    private static async Task<IResult> OverviewAsync(PontualDb db, IConfiguration configuration, TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> OverviewAsync(HttpContext context, PontualDb db, IConfiguration configuration, TimeProvider time, CancellationToken ct)
     {
         var now = time.GetUtcNow().UtcDateTime;
         // Só os campos de cadastro; o texto de cada conhecimento é buscado quando ele é aberto.
@@ -91,6 +100,7 @@ public static class NeuralEndpoints
                 keywords = s.Keywords, enabled = s.Enabled, staffOnly = s.StaffOnly, chars = s.Content.Length, createdAt = s.CreatedAt, updatedAt = s.UpdatedAt,
                 updatedBy = s.UpdatedByName, source = s.Source, fileName = s.FileName, fileSize = s.FileSize,
                 fileStatus = s.FileStatus, fileError = s.FileError, hasInstructions = s.AiInstructions != "",
+                uf = s.Uf, salesRank = s.SalesRank, salesNote = s.SalesNote, detailsJson = s.DetailsJson,
             })
             .ToListAsync(ct);
         var links = await db.KnowledgeLinks.AsNoTracking().Select(l => new { id = l.Id, from = l.FromId, to = l.ToId }).ToListAsync(ct);
@@ -126,6 +136,14 @@ public static class NeuralEndpoints
 
         var settings = await db.TextSettings.AsNoTracking().ToDictionaryAsync(s => s.Key, s => s.Value, ct);
         var enabledChars = items.Where(i => i.enabled).Sum(i => (long)i.chars);
+
+        // Valor liberado do SIAPE: as mensagens do mês (de Brasília), para o ramo do mapa.
+        var local = TimeZoneInfo.ConvertTimeFromUtc(now, AssistantPrompt.BrazilTime);
+        var monthStart = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(new DateTime(local.Year, local.Month, 1), DateTimeKind.Unspecified), AssistantPrompt.BrazilTime);
+        var siapeMonth = await db.CrmReplies.AsNoTracking().Where(r => r.Kind == SiapeMargin.Kind && r.CreatedAt >= monthStart).OrderByDescending(r => r.CreatedAt).Take(300)
+            .Select(r => new { id = r.Id, contact = r.Contact, phone = r.Phone, status = r.Status, reply = r.Reply, incoming = r.Incoming, reason = r.Reason, error = r.Error, createdAt = r.CreatedAt, sentAt = r.SentAt })
+            .ToListAsync(ct);
+        var siapeSettings = SiapeMargin.Settings.From(settings);
 
         return Results.Ok(new
         {
@@ -167,6 +185,15 @@ public static class NeuralEndpoints
             },
             pendingSuggestions = pending,
             feedback = new { helpful, notHelpful },
+            // O Agente RH (e a atendente ideal, que pende dele) só existe no mapa do superadministrador.
+            rh = context.Admin().Role == Role.SuperAdmin,
+            // As personas de cliente que a Central de RH enviou: pendem da atendente ideal no mapa (só o superadministrador).
+            rhPersonas = context.Admin().Role == Role.SuperAdmin
+                ? (await db.RhPersonas.AsNoTracking().OrderBy(p => p.Code).Select(p => new { p.Id, p.Code, p.Temperament, p.Difficulty, p.Status, p.UpdatedAt }).ToListAsync(ct))
+                    .Select(p => (object)new { id = p.Id, code = p.Code, temperament = p.Temperament, difficulty = p.Difficulty, status = p.Status, updatedAt = p.UpdatedAt }).ToList()
+                : [],
+            // A atendente ideal: só se já foi montada; o perfil vem em /neural/ideal.
+            ideal = new { generated = IdealAttendant.Read(settings) is not null },
             brain = new
             {
                 // "inline": a IA lê a base inteira a cada pergunta. "index": lê o índice e abre o que precisa.
@@ -187,6 +214,14 @@ public static class NeuralEndpoints
                 manual = settings.GetValueOrDefault(TextSetting.AssistantInstructions, ""),
             },
             limits = new { item = KnowledgeLimits.Item, upload = KnowledgeLimits.Upload, extensions = DocumentText.Extensions, title = MaxTitle, manual = AssistantEndpoints.MaxGeneralInstructions },
+            siape = new
+            {
+                configured = SiapeMargin.Access(settings) is not null,
+                enabled = siapeSettings.Enabled,
+                autoSend = siapeSettings.AutoSend,
+                table = siapeSettings.Table,
+                month = siapeMonth,
+            },
         });
     }
 
@@ -245,6 +280,9 @@ public static class NeuralEndpoints
             }
 
             setting.Value = manual;
+            // Cada texto diferente vira uma versão do manual (a Central de RH aponta a versão em cada persona).
+            await Pontual.Server.Rh.ManualHistory.RecordAsync(
+                db, manual, admin, body.ManualNote, context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime, ct);
             changes.Add(manual.Length > 0 ? "alterou o manual de comunicação da IA" : "apagou o manual de comunicação da IA");
         }
 
@@ -381,6 +419,37 @@ public static class NeuralEndpoints
             item.StaffOnly = staffOnly;
         }
 
+        if (body.Uf is not null)
+        {
+            var uf = Input.Clean(body.Uf).ToUpperInvariant();
+            if (uf.Length > 0 && (uf.Length != 2 || !uf.All(char.IsAsciiLetterUpper)))
+            {
+                throw ApiError.BadRequest("A UF tem duas letras (ex.: GO, MT, MS, TO, DF).");
+            }
+
+            item.Uf = uf;
+        }
+
+        if (body.SalesRank is { } rank)
+        {
+            if (rank is < 0 or > Agreements.MaxRank)
+            {
+                throw ApiError.BadRequest($"O ranking de venda vai de 1 (mais vendido) a {Agreements.MaxRank}; 0 tira o roteiro do ranking.");
+            }
+
+            item.SalesRank = rank;
+        }
+
+        if (body.SalesNote is not null)
+        {
+            item.SalesNote = Optional(body.SalesNote, "origem do ranking", Agreements.MaxNote);
+        }
+
+        if (body.Details is not null)
+        {
+            item.DetailsJson = Agreements.Normalize(body.Details);
+        }
+
         if (item.Content.Length == 0)
         {
             // Sem texto não há o que a IA ler: um PDF escaneado fica guardado e desligado.
@@ -492,8 +561,7 @@ public static class NeuralEndpoints
     /// <summary>Pasta dos arquivos originais dos documentos, ao lado do banco de dados.</summary>
     private static string FilesFolder(PontualDb db)
     {
-        var source = Path.GetFullPath(db.Database.GetDbConnection().DataSource);
-        return Path.Combine(Path.GetDirectoryName(source) ?? AppContext.BaseDirectory, "documentos");
+        return Path.Combine(DataFolder.Of(db), "documentos");
     }
 
     private static string? FileOf(PontualDb db, Guid id)
@@ -719,6 +787,26 @@ public static class NeuralEndpoints
             : throw ApiError.Conflict("Esta sugestão já foi revisada. Reabra-a para mexer de novo.");
     }
 
+    /// <summary>
+    /// Preenche sozinho o texto e a categoria vazios de uma sugestão pendente (uma chamada à IA, gravada na sugestão).
+    /// Assunto de senha nunca é preenchido: volta com passwordTopic = true.
+    /// </summary>
+    private static async Task<IResult> DraftSuggestionAsync(Guid id, PontualDb db, IAssistantModel model, IConfiguration configuration, TimeProvider time, CancellationToken ct)
+    {
+        var suggestion = await PendingAsync(db, id, ct);
+        var password = SuggestionDraft.IsPasswordTopic(suggestion);
+        try
+        {
+            await SuggestionDraft.FillAsync(db, model, configuration, suggestion, time.GetUtcNow().UtcDateTime, ct);
+        }
+        catch (AssistantFailure failure)
+        {
+            throw new ApiError(StatusCodes.Status502BadGateway, failure.Message);
+        }
+
+        return Results.Ok(new { suggestion = SuggestionDto(suggestion), passwordTopic = password });
+    }
+
     private static async Task<IResult> UpdateSuggestionAsync(Guid id, HttpContext context, PontualDb db, TimeProvider time, CancellationToken ct)
     {
         Grow(context, JsonBody);
@@ -936,6 +1024,7 @@ public static class NeuralEndpoints
     {
         var admin = context.Admin();
         context.Demand(Permission.UsageReadIndividual);
+        await CorpusGuard.DemandAsync(db, ct);
 
         int read = 0, conversations = 0, crm = 0, created = 0, updated = 0;
         var more = true;
@@ -958,5 +1047,40 @@ public static class NeuralEndpoints
         }
 
         return Results.Ok(new { messagesRead = read, conversationsRead = conversations, crmRead = crm, newSuggestions = created, updatedSuggestions = updated, more });
+    }
+
+    // ------------------------------------------------------------------ atendente ideal
+
+    /// <summary>O Agente RH (e a atendente ideal, que é dele) é só do superadministrador: decisão do dono.</summary>
+    private static Admin RhAdmin(HttpContext context) => RhEndpoints.Demand(context);
+
+    /// <summary>O perfil da atendente ideal. Cita o ponto forte de cada uma; a leitura entra na auditoria.</summary>
+    private static async Task<IResult> IdealAsync(HttpContext context, PontualDb db, AuditWriter audit, CancellationToken ct)
+    {
+        var admin = RhAdmin(context);
+        var settings = await db.TextSettings.AsNoTracking().ToDictionaryAsync(s => s.Key, s => s.Value, ct);
+        var stored = IdealAttendant.Read(settings);
+        if (stored is not null)
+        {
+            await audit.SaveAsync(db, AuditInfo.By(admin, "neural.ideal.read", $"{admin.Name} leu o perfil da atendente ideal"), cancellationToken: ct);
+        }
+
+        return Results.Ok(IdealAttendant.View(stored, await IdealAttendant.SourcesAsync(db, settings, ct)));
+    }
+
+    /// <summary>Monta ou refaz o perfil com os perfis de agora: uma chamada à IA, só quando o administrador pede.</summary>
+    private static async Task<IResult> GenerateIdealAsync(
+        HttpContext context, PontualDb db, IAssistantModel model, IConfiguration configuration, AuditWriter audit, TimeProvider time, CancellationToken ct)
+    {
+        var admin = RhAdmin(context);
+        await CorpusGuard.DemandAsync(db, ct);
+        try
+        {
+            return Results.Ok(await IdealAttendant.RunAsync(db, model, configuration, audit, time, admin, ct));
+        }
+        catch (AssistantFailure failure)
+        {
+            throw new ApiError(StatusCodes.Status502BadGateway, failure.Message);
+        }
     }
 }

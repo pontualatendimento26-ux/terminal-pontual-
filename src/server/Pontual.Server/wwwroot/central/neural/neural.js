@@ -68,6 +68,10 @@ const iconeBotao = (icone, rotulo, classe = '') => el('button', { type: 'button'
 const selo = (classe, rotulo) => el('span', { className: `selo ${classe}`, textContent: rotulo });
 const vazio = (titulo, frase, extra) => el('div', { className: 'vazio' }, el('b', { textContent: titulo }), frase ? el('span', { textContent: frase }) : null, extra || null);
 
+// Personas de cliente do Agente RH (enviadas pela Central de RH): situação → grupo no mapa e cor do ponto.
+const PERSONA_GRUPOS = { approved: 'Personas aprovadas', proposed: 'Personas propostas', rejected: 'Personas rejeitadas' };
+const PERSONA_ESTADO = { approved: 'active', proposed: 'pending', rejected: 'disabled' };
+const PERSONA_SITUACAO = { approved: 'Aprovada', proposed: 'Proposta', rejected: 'Rejeitada' };
 const TIPOS = {
   script: { um: 'Roteiro', varios: 'Roteiros', cor: MAPA_CORES.script },
   document: { um: 'Documento', varios: 'Documentos', cor: MAPA_CORES.document },
@@ -75,6 +79,7 @@ const TIPOS = {
   system: { um: 'Aprendizado sobre os sistemas', varios: 'Sistemas da Pontual', cor: MAPA_CORES.system },
   attendant: { um: 'Atendente', varios: 'Atendentes', cor: MAPA_CORES.attendant },
   suggestion: { um: 'Sugestão pendente', varios: 'Aprendizado', cor: MAPA_CORES.suggestion },
+  siape: { um: 'Valor liberado', varios: 'Valor liberado (SIAPE)', cor: MAPA_CORES.siape },
   manual: { um: 'Manual de comunicação', varios: 'Manual de comunicação', cor: MAPA_CORES.manual },
 };
 const SUGESTOES = { correction: 'Correção de atendente', gap: 'Lacuna de conhecimento', new_info: 'Informação nova', review: 'Conteúdo a revisar' };
@@ -85,13 +90,14 @@ const ESTADOS = { active: 'Ativo', disabled: 'Desativado', pending: 'Aguardando 
 const estadoDe = (i) => (i.enabled ? 'active' : i.fileStatus === 'no_text' ? 'pending' : 'disabled');
 const VISTAS = {
   mapa: ['Cérebro Neural', 'Tudo o que alimenta a IA da Pontual e como se conecta.'],
-  roteiros: ['Roteiros', 'Os roteiros operacionais que a IA segue para responder.'],
+  roteiros: ['Roteiros', 'Os roteiros de cada banco e convênio, com o ranking do que mais vende: é isso que a IA responde quando perguntam qual é o melhor roteiro.'],
   documentos: ['Documentos', 'PDF, DOCX, TXT e planilhas (XLSX, CSV): o texto é extraído e entra na base.'],
   aprendizado: ['Aprendizado das atendentes', 'O que as conversas ensinam. Nada vira fonte oficial sem a sua aprovação.'],
   horarios: ['Horários da IA', 'Os dias e os horários em que a IA pode atender os clientes no lugar de cada atendente.'],
   aprovar: ['Mensagens para aprovar', 'As respostas que a IA escreveu para os clientes do CRM, separadas por atendente. Tudo o que você aprova vira exemplo para a IA.'],
   crm: ['Clientes do CRM', 'A IA escreve a resposta para os clientes do sistema interno; nada vai ao cliente sem a sua aprovação.'],
   nexus: ['Consulta no Nexus', 'A atendente manda o CPF no chat da IA e vê em qual banco o cliente passa, pelo roteiro do Nexus.'],
+  siape: ['Valor liberado (SIAPE)', 'Todo mês a Central lê a base do SIAPE, a IA escreve para quem está com valor liberado acima do mínimo e a mensagem sai pelo CRM depois de aprovada.'],
   base: ['Base de Conhecimento', 'Tudo o que a IA possui, em um só lugar.'],
   visao: ['Visão Geral', 'Os números reais do cérebro da IA.'],
 };
@@ -202,7 +208,7 @@ function desenhar() {
 
   E.mapa.setDados(grafo());
   desenharFiltrosMapa();
-  if (E.vista === 'roteiros') desenharLista('roteiros');
+  if (E.vista === 'roteiros') desenharRoteiros();
   else if (E.vista === 'documentos') desenharLista('documentos');
   else if (E.vista === 'base') desenharLista('base');
   else if (E.vista === 'aprendizado') desenharAprendizado();
@@ -210,6 +216,7 @@ function desenhar() {
   else if (E.vista === 'crm') desenharCrm();
   else if (E.vista === 'aprovar') desenharAprovar();
   else if (E.vista === 'nexus') desenharNexus();
+  else if (E.vista === 'siape') desenharSiape();
   else if (E.vista === 'visao') desenharVisao();
 }
 
@@ -228,6 +235,22 @@ function grafo() {
     }
     for (const i of itens) {
       nos.push({ id: i.id, pai: agrupar ? `g:${tipo}:${i.bank || ''}` : ramo, tipo, rotulo: i.title, sub: i.bank, estado: estadoDe(i), novo: recente(i.updatedAt) });
+    }
+    // O Agente RH: um círculo à parte, ligado ao núcleo por API, entre Documentos e Conhecimentos (desenho do dono).
+    // Só o superadministrador vê. Dele pende a atendente ideal (os pontos fortes de todas num perfil só).
+    if (tipo === 'document' && d.rh) {
+      nos.push({ id: 'rh', pai: 'ia', tipo: 'agente', ramo: 'agente', rotulo: 'Agente RH', via: 'api' });
+      nos.push({ id: 'a:ideal', pai: 'rh', tipo: 'rh', ramo: 'agente', rotulo: 'Atendente ideal', estado: d.ideal?.generated ? 'active' : 'pending' });
+      // As personas de cliente da Central de RH pendem da atendente ideal, em grupos pela situação.
+      const personas = d.rhPersonas || [];
+      for (const [st, rotulo] of Object.entries(PERSONA_GRUPOS)) {
+        const n = personas.filter((p) => p.status === st).length;
+        if (n) nos.push({ id: `g:persona:${st}`, pai: 'a:ideal', tipo: 'grupo', ramo: 'agente', rotulo, n });
+      }
+      for (const p of personas) {
+        nos.push({ id: `p:${p.id}`, pai: `g:persona:${p.status}`, tipo: 'persona', ramo: 'agente', rotulo: `${p.code}${p.temperament ? ` · ${p.temperament}` : ''}`,
+          estado: PERSONA_ESTADO[p.status] || 'pending', novo: recente(p.updatedAt) });
+      }
     }
   }
   nos.push({ id: 'r:attendant', pai: 'ia', tipo: 'ramo', ramo: 'attendant', rotulo: 'Atendentes', n: d.attendants.length });
@@ -250,6 +273,16 @@ function grafo() {
   const manual = Boolean(d.settings.manual);
   nos.push({ id: 'r:manual', pai: 'ia', tipo: 'ramo', ramo: 'manual', rotulo: 'Manual de comunicação', n: manual ? 1 : 0 });
   nos.push({ id: 'm:manual', pai: 'r:manual', tipo: 'manual', ramo: 'manual', rotulo: 'Comportamento e comunicação com o cliente', estado: manual ? 'active' : 'disabled' });
+  // Valor liberado do SIAPE: a base no SQL e as mensagens que a IA escreveu neste mês, por situação.
+  const sp = d.siape || { month: [] }, mes = sp.month || [];
+  nos.push({ id: 'r:siape', pai: 'ia', tipo: 'ramo', ramo: 'siape', rotulo: 'Valor liberado', n: mes.length + 1 });
+  nos.push({ id: 'z:base', pai: 'r:siape', tipo: 'siape', ramo: 'siape', rotulo: 'Base do SIAPE (SQL)', estado: sp.configured ? (sp.enabled ? 'active' : 'pending') : 'disabled' });
+  const grupoDe = (m) => (m.status === 'pending' || m.status === 'failed' ? 'pending' : m.status === 'sent' ? 'sent' : 'other');
+  for (const [g, rotulo] of [['pending', 'Esperando aprovação'], ['sent', 'Enviadas este mês'], ['other', 'Recusadas e outras']]) {
+    const n = mes.filter((m) => grupoDe(m) === g).length;
+    if (n) nos.push({ id: `g:siape:${g}`, pai: 'r:siape', tipo: 'grupo', ramo: 'siape', rotulo, n });
+  }
+  for (const m of mes) nos.push({ id: `z:${m.id}`, pai: `g:siape:${grupoDe(m)}`, tipo: 'siape', ramo: 'siape', rotulo: m.contact || m.phone, estado: grupoDe(m) === 'pending' ? 'pending' : grupoDe(m) === 'sent' ? 'active' : 'disabled', novo: grupoDe(m) === 'sent' && recente(m.sentAt) });
   return { nos, ligacoes: d.links.map((l) => ({ a: l.from, b: l.to })) };
 }
 
@@ -263,7 +296,7 @@ function aplicarFiltroMapa() {
 }
 
 function desenharFiltrosMapa() {
-  const d = E.d, contagem = { script: itensDe('script').length, document: itensDe('document').length, knowledge: itensDe('knowledge').length, system: itensDe('system').length, attendant: d.attendants.length, suggestion: d.suggestions.pending, manual: d.settings.manual ? 1 : 0 };
+  const d = E.d, contagem = { script: itensDe('script').length, document: itensDe('document').length, knowledge: itensDe('knowledge').length, system: itensDe('system').length, attendant: d.attendants.length, suggestion: d.suggestions.pending, manual: d.settings.manual ? 1 : 0, siape: (d.siape?.month || []).length };
   const chips = Object.keys(contagem).map((tipo) => {
     const b = el('button', { type: 'button', className: 'filtro', style: `--c:${TIPOS[tipo].cor}`, 'aria-pressed': String(!E.ocultos.has(tipo)), title: `Mostrar ou esconder: ${TIPOS[tipo].varios}` },
       el('i'), tipo === 'suggestion' ? 'Sugestões pendentes' : TIPOS[tipo].varios, el('b', { textContent: mil(contagem[tipo]) }));
@@ -295,9 +328,13 @@ function dicaDoNo(no, x, y) {
   const linhas = [];
   if (no.tipo === 'nucleo') linhas.push('O núcleo: a assistente da Pontual.', 'Clique para ver como ela lê a base.');
   else if (no.tipo === 'ramo' || no.tipo === 'grupo') linhas.push(`${plural(no.n ?? no.filhos.length, 'item', 'itens')}. Clique para ${E.mapa.recolhidos.has(no.id) ? 'abrir' : 'fechar'}.`);
+  else if (no.tipo === 'agente') linhas.push('Agente ligado à Central Neural por API', 'Só o superadministrador vê. Clique para abrir.');
+  else if (no.id === 'a:ideal') linhas.push('Os pontos fortes de todas as atendentes num perfil só', no.estado === 'active' ? 'Perfil montado pela IA' : 'Ainda não montado');
+  else if (no.tipo === 'persona') linhas.push('Persona de cliente sintética (Central de RH)', no.estado === 'active' ? 'Aprovada' : no.estado === 'pending' ? 'Proposta, esperando decisão' : 'Rejeitada');
   else if (no.tipo === 'attendant') linhas.push('Atendente', no.estado === 'active' ? 'Perfil montado pela IA' : no.estado === 'pending' ? 'Tem conversas ainda sem análise' : 'Ainda sem conversas para analisar');
   else if (no.tipo === 'suggestion') linhas.push('Sugestão pendente de aprovação');
   else if (no.tipo === 'manual') linhas.push('Como a IA se comporta e escreve para o cliente', no.estado === 'active' ? 'Escrito e em uso em toda resposta' : 'Ainda não escrito');
+  else if (no.tipo === 'siape') linhas.push(no.id === 'z:base' ? 'A base do SIAPE no SQL Server da Kamila' : 'Mensagem de valor liberado', no.id === 'z:base' ? (no.estado === 'active' ? 'Ligada: a busca roda todo mês' : no.estado === 'pending' ? 'Configurada, busca mensal desligada' : 'Ligação ainda não configurada') : no.estado === 'pending' ? 'Esperando aprovação' : no.estado === 'active' ? 'Enviada pelo CRM' : 'Recusada ou não enviada');
   else linhas.push(`${TIPOS[no.tipo].um}${no.sub ? ` · ${no.sub}` : ''}`, `${ESTADOS[no.estado] || ''}${no.novo ? ' · atualizado nos últimos 7 dias' : ''}`);
   dica.replaceChildren(el('b', { textContent: no.rotulo }), ...linhas.filter(Boolean).map((l) => el('span', { textContent: l })));
   dica.hidden = false;
@@ -311,9 +348,13 @@ function aoSelecionarNo(no) {
   if (!no) { fecharGaveta(); return; }
   if (no.tipo === 'nucleo') gavetaNucleo();
   else if (no.tipo === 'ramo' || no.tipo === 'grupo') gavetaRamo(no);
+  else if (no.tipo === 'agente') gavetaAgenteRh();
+  else if (no.id === 'a:ideal') gavetaIdeal();
+  else if (no.tipo === 'persona') gavetaPersona(no.id.slice(2));
   else if (no.tipo === 'attendant') gavetaAtendente(no.id.slice(2));
   else if (no.tipo === 'suggestion') gavetaSugestao(no.id.slice(2));
   else if (no.tipo === 'manual') gavetaManual();
+  else if (no.tipo === 'siape') gavetaMargem(no.id.slice(2));
   else gavetaItem(no.id);
 }
 
@@ -371,13 +412,39 @@ function gavetaRamo(no) {
   if (novo) { acao = botao(novo === 'document' ? 'Enviar documento' : `Novo ${TIPOS[novo].um.toLowerCase()}`, novo === 'document' ? 'enviar' : 'mais', 'btn mini'); acao.onclick = () => (novo === 'document' ? escolherArquivo(null) : abrirFormulario(null, novo)); }
   if (no.id === 'r:suggestion') { acao = botao('Abrir o aprendizado', 'aprender', 'btn mini'); acao.onclick = () => ir('aprendizado'); }
   if (no.id === 'r:manual') { acao = botao(E.d.settings.manual ? 'Editar o manual' : 'Escrever o manual', 'editar', 'btn mini'); acao.onclick = abrirManual; }
-  const vazios = { 'r:script': 'Nenhum roteiro cadastrado.', 'r:document': 'Nenhum documento enviado ainda.', 'r:knowledge': 'Nenhum conhecimento operacional cadastrado ainda.', 'r:system': 'Nenhum aprendizado sobre os sistemas da Pontual ainda. Cole aqui o resumo de como funciona cada sistema (Terminal, Central, IA) para a IA saber explicar.', 'r:attendant': 'Nenhuma máquina aprovada ainda.', 'r:suggestion': 'Nenhuma sugestão pendente. Elas aparecem quando uma atendente corrige uma resposta ou quando a IA analisa as conversas.', 'r:manual': 'O manual ainda não foi escrito.' };
+  if (no.id === 'r:siape' || no.id.startsWith('g:siape:')) { acao = botao(no.id === 'g:siape:pending' ? 'Aprovar as mensagens' : 'Abrir Valor liberado', 'raio', 'btn mini'); acao.onclick = () => ir(no.id === 'g:siape:pending' ? 'aprovar' : 'siape'); }
+  const vazios = { 'r:script': 'Nenhum roteiro cadastrado.', 'r:document': 'Nenhum documento enviado ainda.', 'r:knowledge': 'Nenhum conhecimento operacional cadastrado ainda.', 'r:system': 'Nenhum aprendizado sobre os sistemas da Pontual ainda. Cole aqui o resumo de como funciona cada sistema (Terminal, Central, IA) para a IA saber explicar.', 'r:attendant': 'Nenhuma máquina aprovada ainda.', 'r:suggestion': 'Nenhuma sugestão pendente. Elas aparecem quando uma atendente corrige uma resposta ou quando a IA analisa as conversas.', 'r:manual': 'O manual ainda não foi escrito.', 'r:siape': 'Nenhuma mensagem de valor liberado neste mês.' };
   gaveta(no.id,
     topoGaveta(selo(`${no.ramo} liso`, no.tipo === 'ramo' ? 'Ramo' : 'Grupo')),
     el('h2', { textContent: no.rotulo }),
     el('p', { className: 'frase', textContent: plural(no.n ?? filhos.length, 'item', 'itens') }),
     acao ? el('div', { className: 'botoes' }, acao) : null,
     lista.length ? el('div', { className: 'lista-simples' }, ...lista) : el('p', { className: 'nota', textContent: vazios[no.id] || 'Nada aqui com os filtros atuais.' }));
+}
+
+// Uma mensagem de valor liberado do SIAPE (ou a própria base): o resumo e o atalho para a aba.
+function gavetaMargem(id) {
+  const sp = E.d.siape || { month: [] };
+  const abrir = botao('Abrir Valor liberado', 'raio', 'btn mini'); abrir.onclick = () => ir('siape');
+  if (id === 'base') {
+    gaveta('z:base', topoGaveta(selo('siape liso', 'Base')), el('h2', { textContent: 'Base de margens do SIAPE' }),
+      el('p', { className: 'frase', textContent: 'O SQL Server da Kamila com a base de margens dos servidores federais. Todo mês a Central lê a base nova, compara com a anterior e a IA escreve para quem ganhou margem.' }),
+      el('dl', { className: 'dados' }, dado('Ligação', sp.configured ? 'Configurada' : 'Não configurada'), dado('Busca mensal', sp.enabled ? 'Ligada' : 'Desligada'), dado('Envio', sp.autoSend ? 'Direto, sem aprovação' : 'Com aprovação'), dado('Base do mês', sp.table || 'Automática (a mais nova com telefone)'), dado('Mensagens neste mês', mil(sp.month.length))),
+      el('div', { className: 'botoes' }, abrir));
+    return;
+  }
+  const m = sp.month.find((x) => x.id === id);
+  if (!m) { fecharGaveta(); return; }
+  const [rotulo, classe] = SITUACAO_CRM[m.status] || [m.status, 'liso'];
+  const aprovar = botao('Aprovar na fila', 'balao', 'btn mini'); aprovar.onclick = () => ir('aprovar');
+  gaveta(`z:${id}`, topoGaveta(selo('siape liso', 'Valor liberado'), selo(classe, rotulo)), el('h2', { textContent: m.contact || m.phone }),
+    el('p', { className: 'frase', textContent: m.phone }),
+    el('dl', { className: 'dados' }, dado('Escrita', quando(m.createdAt)), dado('Enviada', m.sentAt ? quando(m.sentAt) : 'Ainda não')),
+    secao('Dados da base do SIAPE', el('p', { className: 'citacao', style: 'white-space:pre-wrap', textContent: m.incoming })),
+    m.reply ? secao('Mensagem da IA', el('p', { className: 'citacao', style: 'white-space:pre-wrap', textContent: m.reply })) : null,
+    m.reason ? el('p', { className: 'nota', textContent: `Motivo da IA: ${m.reason}` }) : null,
+    m.error ? el('p', { className: 'erro', textContent: m.error }) : null,
+    el('div', { className: 'botoes' }, m.status === 'pending' || m.status === 'failed' ? aprovar : null, abrir));
 }
 
 async function gavetaItem(id) {
@@ -400,7 +467,8 @@ async function gavetaItem(id) {
   const abrir = botao('Abrir o texto', 'abrir'); abrir.disabled = !c.content;
   abrir.onclick = () => { $('texto-titulo').textContent = i.title; $('texto-sub').textContent = `${mil(c.content.length)} caracteres${c.parts > 1 ? `, lidos pela IA em ${c.parts} partes no modo índice` : ''}.`; $('texto-corpo').textContent = c.content; $('dlg-texto').showModal(); };
   const excluir = botao('Excluir', 'lixo'); excluir.onclick = () => excluirItem(i);
-  const botoes = [editar, abrir, ligar];
+  const ranking = botao(i.salesRank > 0 ? 'Ranking de venda' : 'Marcar venda', 'raio'); ranking.onclick = () => abrirRanking(i);
+  const botoes = [editar, abrir, ligar, ranking];
   if (i.kind === 'document') {
     const trocar = botao('Atualizar arquivo', 'enviar'); trocar.onclick = () => escolherArquivo(id);
     botoes.push(trocar);
@@ -416,7 +484,7 @@ async function gavetaItem(id) {
   const vinculos = ['script', 'document', 'knowledge', 'system'].map((tipo) => { const linhas = porTipo(tipo); return linhas.length ? secao(`${TIPOS[tipo].varios} vinculados`, el('div', { className: 'lista-simples' }, ...linhas)) : null; });
 
   gaveta(id,
-    topoGaveta(selo(i.kind, TIPOS[i.kind].um), selo(estado, ESTADOS[estado]), recente(i.updatedAt) ? selo('liso', 'Atualizado há pouco') : null),
+    topoGaveta(selo(i.kind, TIPOS[i.kind].um), selo(estado, ESTADOS[estado]), i.salesRank > 0 ? selo('system liso', rotuloRank(i.salesRank)) : null, recente(i.updatedAt) ? selo('liso', 'Atualizado há pouco') : null),
     el('h2', { textContent: i.title }),
     i.description ? el('p', { className: 'frase', textContent: i.description }) : null,
     el('div', { className: 'linha-opcao' }, el('div', {}, el('b', { textContent: i.enabled ? 'Em uso pela IA' : 'Fora de uso' }), el('small', { textContent: c.content ? 'Desligue para guardar sem a IA usar.' : 'Sem texto, não há o que a IA ler.' })), chave),
@@ -424,12 +492,14 @@ async function gavetaItem(id) {
     i.fileStatus === 'no_text' ? el('p', { className: 'aviso', textContent: i.fileError }) : null,
     el('dl', { className: 'dados' },
       dado('Banco ou assunto', i.bank), dado('Categoria', i.category),
+      dado('UF', i.uf), dado('Ranking de venda', textoRanking(i)),
       dado('Origem', ORIGENS[i.source] || i.source), dado('Tamanho', `${mil(i.chars)} caracteres`),
       dado('Criado em', quando(i.createdAt)), dado('Atualizado', `${quando(i.updatedAt)}${i.updatedBy ? `, por ${i.updatedBy}` : ''}`),
       i.fileName ? dado('Arquivo', `${i.fileName} (${tamanho(i.fileSize)})`) : null,
       i.fileName ? dado('Processamento', { processed: 'Texto extraído', no_text: 'Sem texto: aguardando leitor', error: 'Erro na leitura' }[i.fileStatus] || '—') : null),
     el('div', { className: 'botoes' }, ...botoes),
     i.keywords ? secao('Palavras-chave', el('div', { className: 'marcas' }, ...i.keywords.split(',').map((p) => p.trim()).filter(Boolean).map((p) => el('span', { textContent: p })))) : null,
+    ...secoesConvenio(i),
     c.aiInstructions ? secao('Instruções para a IA', el('p', { className: 'frase', textContent: c.aiInstructions })) : null,
     c.content ? secao('Conteúdo', el('div', { className: `trecho${c.content.length > 900 ? ' cortado' : ''}`, textContent: c.content.slice(0, 900) })) : null,
     ...vinculos,
@@ -591,7 +661,7 @@ function cartaoCobertura(deviceId, r, editavel) {
   }
   if (r.reason) partes.push(el('p', { className: 'nota', textContent: `Motivo: ${r.reason}${r.reviewedBy ? ` · aprovada por ${r.reviewedBy}` : ''}` }));
   if (r.error) partes.push(el('p', { className: 'erro', textContent: r.error }));
-  partes.push(el('details', {}, el('summary', { textContent: 'Ver a conversa como estava' }), el('div', { className: 'citacao', textContent: r.transcript })));
+  partes.push(detalhesConversa('Ver a conversa como estava', r.transcript, `cobertura:${r.id}`));
   return el('div', { className: 'sugestao' }, ...partes);
 }
 
@@ -677,6 +747,198 @@ async function analisarAtendente(deviceId, nome, alvo) {
   if (r && E.gaveta === `a:${deviceId}`) gavetaAtendente(deviceId);
 }
 
+// ------------------------------------------------- Agente RH
+// Um agente dentro da Central, só para o superadministrador. Lê a Central pela API interna dela; não atende clientes.
+async function gavetaAgenteRh() {
+  const pronta = Boolean(E.d.ideal?.generated), sobre = 'Um agente ligado à Central Neural por API. Ele enxerga o que a Central sabe, e o assunto dele são as atendentes: parte dos pontos fortes de cada uma para montar a referência da equipe. Não atende clientes e não decide contratação: quem decide é o RH.';
+  const topo = () => topoGaveta(selo('liso', 'Agente'), selo('liso', 'Só superadministrador'));
+  gaveta('rh', topo(), el('h2', { textContent: 'Agente RH' }), el('p', { className: 'frase', textContent: sobre }), el('p', { className: 'nota', textContent: 'Conferindo a ligação com a IA Pontual…' }));
+  let r = null, erro = '';
+  try { r = await api('GET', '/rh'); } catch (e) { erro = e.message; }
+  // O banco de questões que a Central de RH envia. Fica à parte da base de conhecimento (tem gabarito).
+  let q = null, v = null;
+  try { q = await api('GET', '/rh/questions'); } catch { /* a seção avisa */ }
+  try { v = await api('GET', '/rh/vault'); } catch { /* a seção avisa */ }
+  if (E.gaveta !== 'rh') return;
+  const TIPO_QUESTAO = { multiple_choice: 'Múltipla escolha', written: 'Escrita' };
+  const abrirQuestao = (x) => {
+    $('texto-titulo').textContent = `Questão · ${x.competence}`;
+    $('texto-sub').textContent = `${TIPO_QUESTAO[x.type] || x.type} · peso ${x.weight} · ${x.active ? 'ativa' : `inativa${x.inactiveReason ? ` (${x.inactiveReason})` : ''}`} · enviada por ${x.updatedBy || 'Central de RH'}`;
+    $('texto-corpo').textContent = [x.statement, ...(x.alternatives.length ? ['', ...x.alternatives.map((a) => `${a.id === x.answer ? '✔' : ' '} ${a.id}) ${a.text}`), '', `Gabarito: ${x.answer}`] : [])].join('\n');
+    $('dlg-texto').showModal();
+  };
+  const linhaQuestao = (x) => {
+    const l = el('div', { title: 'Abrir a questão' }, el('i', { className: 'ponto', style: `--c:${MAPA_CORES.agente}` }),
+      el('span', { className: 'nome', textContent: `${x.competence}: ${x.statement.length > 90 ? `${x.statement.slice(0, 90)}…` : x.statement}` }),
+      selo(`${x.active ? 'active' : 'disabled'} liso`, x.active ? TIPO_QUESTAO[x.type] || x.type : 'Inativa'));
+    l.style.cursor = 'pointer'; l.onclick = () => abrirQuestao(x);
+    return l;
+  };
+  const questoes = secao(q ? `Banco de questões (${mil(q.total)})` : 'Banco de questões',
+    el('p', { className: 'frase', textContent: 'Enviadas pela Central de RH, que é onde elas são cadastradas e alteradas. Aqui é só leitura.' }),
+    !q ? el('p', { className: 'erro', textContent: 'As questões não puderam ser lidas agora.' })
+      : q.total ? el('div', { className: 'lista-simples' }, ...q.questions.map(linhaQuestao))
+        : el('p', { className: 'nota', textContent: 'Nenhuma questão recebida ainda.' }),
+    el('p', { className: 'nota', textContent: 'As questões têm gabarito e por isso ficam separadas da base de conhecimento: a assistente das atendentes, o cliente simulado e a análise não leem este banco.' }));
+  const lp = E.d.rhPersonas || [];
+  const personas = secao(`Personas de cliente (${mil(lp.length)})`,
+    el('p', { className: 'frase', textContent: 'Enviadas pela Central de RH, onde são geradas, aprovadas ou rejeitadas. No mapa, pendem da atendente ideal. Aqui é só leitura.' }),
+    lp.length ? el('div', { className: 'lista-simples' }, ...lp.map((p) => {
+      const l = el('div', { title: 'Abrir a persona' }, el('i', { className: 'ponto', style: `--c:${MAPA_CORES.agente}` }),
+        el('span', { className: 'nome', textContent: `${p.code}${p.temperament ? ` · ${p.temperament}` : ''}` }),
+        selo(`${PERSONA_ESTADO[p.status] || 'pending'} liso`, PERSONA_SITUACAO[p.status] || p.status));
+      l.style.cursor = 'pointer'; l.onclick = () => verNoMapa(`p:${p.id}`);
+      return l;
+    })) : el('p', { className: 'nota', textContent: 'Nenhuma persona recebida ainda.' }));
+  const ver = botao('Abrir a atendente ideal', 'abrir', 'btn mini'); ver.onclick = () => verNoMapa('a:ideal');
+  const caso = botao('Ver um caso anônimo', 'abrir'); caso.disabled = !r || !r.cases; caso.title = 'Abre o atendimento mais recente como o agente o recebe: sem nome, CPF, telefone nem contrato.';
+  caso.onclick = () => agir(caso, async () => {
+    const lista = await api('GET', '/rh/cases?limit=1');
+    if (!lista.length) throw new Error('Nenhum atendimento disponível como caso.');
+    const c = await api('GET', `/rh/cases/${lista[0].id}`);
+    $('texto-titulo').textContent = `Caso anônimo ${c.id}`; $('texto-sub').textContent = `${plural(c.lines, 'fala', 'falas')}. É assim que o Agente RH recebe o atendimento. Esta leitura ficou registrada na auditoria.`;
+    $('texto-corpo').textContent = c.text; $('dlg-texto').showModal();
+  });
+  const linha = (nome, situacao, classe) => el('div', {}, el('i', { className: 'ponto', style: `--c:${MAPA_CORES.agente}` }), el('span', { className: 'nome', textContent: nome }), selo(`${classe} liso`, situacao));
+  gaveta('rh', topo(),
+    el('h2', { textContent: 'Agente RH' }),
+    el('p', { className: 'frase', textContent: sobre }),
+    r ? secao('Ligação com a IA Pontual (api)',
+      el('p', { className: 'frase', textContent: 'Funcionando. É por aqui que o agente lê a Central; ele não acessa o banco direto.' }),
+      el('dl', { className: 'dados' },
+        dado('Atendentes com pontos fortes', mil(r.attendants)), dado('Pontos fortes', mil(r.strengths)),
+        dado('Conhecimentos da base', mil(r.knowledge)), dado('Casos de atendimento (anônimos)', mil(r.cases))),
+      el('p', { className: 'nota', textContent: 'Os casos são as conversas do CRM dos últimos 30 dias e chegam ao agente sem nome, CPF, telefone nem número de contrato. Conhecimento marcado como "só para atendentes" (logins e senhas) não passa.' }))
+      : el('p', { className: 'erro', textContent: `A ligação com a IA Pontual não respondeu: ${erro}` }),
+    el('div', { className: 'botoes' }, ver, caso),
+    questoes,
+    personas,
+    secaoCofre(v),
+    secao('O que ele tem', el('div', { className: 'lista-simples' },
+      linha('Ligação com a Central (api)', r ? 'Funcionando' : 'Sem resposta', r ? 'active' : 'error'),
+      linha('Atendente ideal (soma dos pontos fortes)', pronta ? 'Pronta' : 'Aguardando perfis', pronta ? 'active' : 'pending'),
+      linha('Persona por competências, com versões', 'A construir', 'disabled'),
+      linha('Roteiro de entrevista', 'A construir', 'disabled'),
+      linha('Teste situacional e simulação', 'A construir', 'disabled'),
+      linha('Nota final e decisão do RH', 'A construir', 'disabled'),
+      linha('Mapa de forças e lacunas da equipe', 'A construir', 'disabled'))),
+    el('p', { className: 'nota', textContent: 'Este círculo só aparece para o superadministrador.' }));
+}
+
+// ------------------------------------------------- cofre da Central de RH
+// A chave fixa do Erick só pede token; cada token vale uma requisição e vence em 2 minutos. Tudo fica registrado.
+const TOKEN_ESTADO = { used: ['active', 'Usado'], waiting: ['pending', 'Aguardando uso'], expired: ['disabled', 'Venceu sem uso'] };
+function secaoCofre(v) {
+  if (!v) return secao('Cofre de tokens', el('p', { className: 'erro', textContent: 'O cofre não pôde ser lido agora.' }));
+  const reabrir = () => gavetaAgenteRh();
+  const exige = el('input', { type: 'checkbox', checked: v.requireToken });
+  const ips = el('input', { className: 'campo', value: v.allowedIps.join(', '), placeholder: 'Ex.: 192.168.0.249', 'aria-label': 'IPs liberados para a Central de RH' });
+  const salvar = botao('Salvar o cofre', 'salvar', 'btn mini');
+  salvar.onclick = async () => { if (await agir(salvar, () => api('PUT', '/rh/vault', { requireToken: exige.checked, allowedIps: ips.value }), 'Cofre salvo.')) reabrir(); };
+  const nova = botao('Criar chave', 'mais', 'btn mini');
+  nova.onclick = async () => {
+    const nome = prompt('Nome da chave (ex.: Central de RH do Erick):', 'Central de RH');
+    if (!nome) return;
+    const r = await agir(nova, () => api('POST', '/rh/keys', { name: nome }));
+    if (!r) return;
+    $('texto-titulo').textContent = `Chave "${r.info.name}"`;
+    $('texto-sub').textContent = 'Copie agora e entregue ao Erick por um canal seguro (nunca no Trello). Ela não aparece de novo.';
+    $('texto-corpo').textContent = r.key; $('dlg-texto').showModal(); reabrir();
+  };
+  const chaves = v.keys.map((k) => {
+    const revogar = botao('Revogar', 'lixo', 'btn mini'); revogar.hidden = !k.active;
+    revogar.onclick = async () => { if (confirm(`Revogar a chave "${k.name}"? A Central de RH para de conseguir tokens com ela.`) && await agir(revogar, () => api('DELETE', `/rh/keys/${k.id}`), 'Chave revogada.')) reabrir(); };
+    return el('div', {}, el('i', { className: 'ponto', style: `--c:${MAPA_CORES.agente}` }),
+      el('span', { className: 'nome', textContent: `${k.name} · ${k.prefix}… · ${k.lastUsedAt ? `último uso ${quando(k.lastUsedAt)}` : 'nunca usada'}` }),
+      selo(`${k.active ? 'active' : 'disabled'} liso`, k.active ? 'Ativa' : 'Revogada'), revogar);
+  });
+  const tokens = v.tokens.slice(0, 30).map((t) => {
+    const [classe, nome] = TOKEN_ESTADO[t.state] || ['pending', t.state];
+    return el('div', { title: `Emitido para ${t.issuedIp || '?'}${t.usedIp ? `, usado por ${t.usedIp}` : ''}` }, el('i', { className: 'ponto', style: `--c:${MAPA_CORES.agente}` }),
+      el('span', { className: 'nome', textContent: `${quando(t.issuedAt)} · ${t.key}${t.route ? ` · ${t.route}` : ''}` }), selo(`${classe} liso`, nome));
+  });
+  return secao('Cofre de tokens',
+    el('p', { className: 'frase', textContent: `A Central de RH guarda uma chave fixa que serve só para pedir token. Cada requisição usa um token novo, que vale uma vez e vence em ${Math.round(v.lifetimeSeconds / 60)} minutos.` }),
+    el('label', {}, exige, ' Exigir token em toda requisição (a chave sozinha deixa de abrir as rotas)'),
+    el('p', { className: 'nota', textContent: 'IPs liberados (separados por vírgula; vazio libera qualquer IP):' }), ips,
+    el('div', { className: 'botoes' }, salvar, nova),
+    chaves.length ? el('div', { className: 'lista-simples' }, ...chaves) : el('p', { className: 'nota', textContent: 'Nenhuma chave criada ainda.' }),
+    el('p', { className: 'nota', textContent: `${plural(v.issuedToday, 'token emitido', 'tokens emitidos')} nas últimas 24 horas. Os registros ficam 90 dias.` }),
+    tokens.length ? el('div', { className: 'lista-simples' }, ...tokens) : el('p', { className: 'nota', textContent: 'Nenhum token emitido ainda.' }));
+}
+
+// ------------------------------------------------- atendente ideal
+// A IA soma o que cada atendente faz de melhor num perfil só. Nasce e se atualiza sozinha (junto da análise diária); o botão refaz na hora.
+async function gavetaIdeal() {
+  const chave = 'a:ideal', titulo = 'Atendente ideal';
+  gaveta(chave, topoGaveta(selo('attendant', 'Referência da equipe')), el('h2', { textContent: titulo }), el('p', { className: 'nota', textContent: 'Carregando…' }));
+  let r;
+  try { r = await api('GET', '/neural/ideal'); } catch (e) { if (E.gaveta === chave) gaveta(chave, topoGaveta(), el('h2', { textContent: titulo }), el('p', { className: 'erro', textContent: e.message })); return; }
+  if (E.gaveta !== chave) return;
+  const p = r.profile, nomes = (lista) => (lista && lista.length ? lista.join(', ') : '—');
+  const montar = botao(p ? 'Atualizar agora' : 'Montar agora', 'raio', 'btn mini');
+  montar.disabled = !r.canGenerate || !E.d.settings.hasKey;
+  montar.onclick = () => montarIdeal(montar);
+  const aviso = !E.d.settings.hasKey ? 'Sem a chave da IA não há como montar o perfil.'
+    : !r.canGenerate ? `É preciso ter o perfil de pelo menos ${r.minProfiles} atendentes. Hoje há ${r.profiles.length}: analise as conversas das outras primeiro.`
+      : p && r.news ? `${plural(r.news, 'perfil novo ou atualizado', 'perfis novos ou atualizados')} desde a última montagem. A IA refaz sozinha em até um dia; o botão refaz agora.` : null;
+
+  gaveta(chave,
+    topoGaveta(selo('attendant', 'Referência da equipe'), selo(p ? 'active' : 'pending', p ? 'Montado' : 'Ainda não montado')),
+    el('h2', { textContent: titulo }),
+    el('p', { className: 'frase', textContent: 'A atendente criada pela IA com a soma dos pontos fortes de todas as atendentes. Entram só os pontos fortes; as dificuldades de cada uma ficam de fora. Ela ainda não atende clientes.' }),
+    el('dl', { className: 'dados' },
+      dado('Atendentes com perfil', mil(r.profiles.length)), dado('Montado em', p ? quando(r.generatedAt) : 'Ainda não'),
+      p ? dado('Montado por', r.by) : null, p ? dado('Perfis usados', mil(r.sources.length)) : null),
+    el('div', { className: 'botoes' }, montar),
+    aviso ? el('p', { className: 'aviso', textContent: aviso }) : null,
+    p ? null : vazio('Perfil ainda não montado', r.canGenerate ? `A IA cria sozinha em alguns minutos, com os perfis de: ${nomes(r.profiles)}. O botão cria agora.` : 'Ela nasce quando pelo menos duas atendentes tiverem perfil.'),
+    p ? secao('Retrato', el('p', { className: 'frase', textContent: p.resumo })) : null,
+    p && p.atendimento ? secao('Como ela atende, do começo ao fim', el('p', { className: 'frase', textContent: p.atendimento })) : null,
+    p && p.qualidades && p.qualidades.length ? secao('Pontos fortes somados', ...p.qualidades.flatMap((q) => [
+      el('h4', { textContent: q.titulo }),
+      el('p', { className: 'frase', textContent: q.descricao }),
+      q.atendentes && q.atendentes.length ? el('div', { className: 'marcas' }, ...q.atendentes.map((n) => el('span', { textContent: n }))) : null,
+    ])) : null,
+    p && p.destaques && p.destaques.length ? secao('O que vem de cada atendente', el('ul', { className: 'pontos' }, ...p.destaques.map((x) => el('li', {}, el('b', { textContent: `${x.atendente}: ` }), x.ponto_forte)))) : null,
+    p ? el('p', { className: 'nota', textContent: `Montado pela IA a partir dos perfis de ${nomes(r.sources)}. Atualizado sozinho quando o perfil de alguma atendente muda. Ainda não é usada no atendimento. Esta leitura ficou registrada na auditoria.` }) : null);
+}
+
+// Uma persona de cliente da Central de RH: só leitura (aprovar e rejeitar é lá).
+const PERSONA_CAMPOS = { ageRange: 'Faixa etária', benefitType: 'Benefício', marginSituation: 'Margem', product: 'Produto', temperament: 'Temperamento', typicalObjection: 'Objeção típica', difficulty: 'Dificuldade' };
+async function gavetaPersona(id) {
+  const chave = `p:${id}`, titulo = 'Persona de cliente';
+  gaveta(chave, topoGaveta(selo('attendant', 'Agente RH')), el('h2', { textContent: titulo }), el('p', { className: 'nota', textContent: 'Carregando…' }));
+  let r;
+  try { r = await api('GET', '/rh/personas'); } catch (e) { if (E.gaveta === chave) gaveta(chave, topoGaveta(), el('h2', { textContent: titulo }), el('p', { className: 'erro', textContent: e.message })); return; }
+  if (E.gaveta !== chave) return;
+  const p = r.personas.find((x) => x.id === id);
+  if (!p) { gaveta(chave, topoGaveta(), el('h2', { textContent: titulo }), vazio('Persona não encontrada', 'Ela pode ter sido trocada pela Central de RH. Atualize a página.')); return; }
+  const perfil = Object.entries(p.profile || {}).filter(([, v]) => v !== null && v !== '' && typeof v !== 'object');
+  gaveta(chave,
+    topoGaveta(selo('attendant', 'Agente RH'), selo(PERSONA_ESTADO[p.status] || 'pending', PERSONA_SITUACAO[p.status] || p.status)),
+    el('h2', { textContent: `${titulo} ${p.code}` }),
+    p.scenario ? el('p', { className: 'frase', textContent: p.scenario }) : null,
+    el('dl', { className: 'dados' },
+      p.temperament ? dado('Temperamento', p.temperament) : null,
+      p.difficulty ? dado('Dificuldade', `${p.difficulty} de 3`) : null,
+      dado('Situação', PERSONA_SITUACAO[p.status] || p.status),
+      p.decidedBy ? dado(p.status === 'rejected' ? 'Rejeitada por' : 'Aprovada por', p.decidedBy) : null,
+      p.decidedAt ? dado('Decidida em', quando(p.decidedAt)) : null,
+      dado('Enviada por', p.updatedBy || 'Central de RH'), dado('Atualizada em', quando(p.updatedAt))),
+    p.reason ? el('p', { className: 'aviso', textContent: `Motivo: ${p.reason}` }) : null,
+    p.typicalObjection ? secao('Objeção típica', el('p', { className: 'frase', textContent: p.typicalObjection })) : null,
+    p.text ? secao('Descrição', el('p', { className: 'frase', textContent: p.text })) : null,
+    perfil.length ? secao('Perfil', el('dl', { className: 'dados' }, ...perfil.map(([k, v]) => dado(PERSONA_CAMPOS[k] || k, String(v))))) : null,
+    el('p', { className: 'nota', textContent: 'Persona sintética: não é um cliente real. Gerada, aprovada ou rejeitada na Central de RH, que manda para cá; aqui é só leitura. A assistente das atendentes, a análise e o cliente simulado não leem as personas guardadas.' }));
+}
+
+async function montarIdeal(alvo) {
+  recado('Juntando os pontos fortes de todas as atendentes… pode levar até um minuto.');
+  const r = await agir(alvo, () => api('POST', '/neural/ideal/generate'), (x) => `Perfil da atendente ideal montado com os perfis de ${plural(x.sources.length, 'atendente', 'atendentes')}.`);
+  if (r && E.gaveta === 'a:ideal') gavetaIdeal();
+}
+
 async function buscarSugestoes() {
   if (!E.sugestoes) E.sugestoes = await api('GET', '/neural/suggestions');
   return E.sugestoes;
@@ -716,6 +978,7 @@ function abrirFormulario(completo, tipo = 'script') {
   $('item-status').value = i && !i.enabled ? '0' : '1';
   $('item-nome').value = i ? i.title : ''; $('item-descricao').value = i ? i.description : '';
   $('item-banco').value = i ? i.bank : ''; $('item-categoria').value = i ? i.category : ''; $('item-chaves').value = i ? i.keywords : '';
+  $('item-uf').value = i ? (i.uf || '') : ''; pintarConvenio(i ? i.details : null);
   $('item-texto').value = completo ? completo.content : ''; $('item-instrucoes').value = completo ? completo.aiInstructions : ''; $('item-obs').value = completo ? completo.notes : '';
   $('item-erro').hidden = true;
   contar($('item-texto'), $('item-conta'), E.d.limits.item);
@@ -780,7 +1043,7 @@ aoEnviar('dlg-item', 'item-erro', async () => {
   const corpo = {
     title: $('item-nome').value.trim(), description: $('item-descricao').value.trim(), bank: $('item-banco').value.trim(), category: $('item-categoria').value.trim(),
     keywords: $('item-chaves').value.trim(), content: $('item-texto').value.trim(), aiInstructions: $('item-instrucoes').value.trim(), notes: $('item-obs').value.trim(),
-    enabled: $('item-status').value === '1',
+    enabled: $('item-status').value === '1', uf: $('item-uf').value.trim().toUpperCase(), details: lerConvenio(),
   };
   if (!i || i.kind !== 'document') corpo.kind = $('item-tipo').value;
   exigir(corpo.title, 'Informe o nome.');
@@ -1051,12 +1314,16 @@ function desenharAprendizado() {
       el('div', { className: 'botoes' }, falta, analisar, ver));
   });
 
+  // A atendente ideal é do Agente RH: o atalho só aparece para o superadministrador.
+  const verIdeal = d.rh ? botao('Atendente ideal', 'raio') : null;
+  if (verIdeal) { verIdeal.title = 'Os pontos fortes de todas as atendentes num perfil só.'; verIdeal.onclick = () => verNoMapa('a:ideal'); }
+
   alvo.replaceChildren(numeros,
     el('div', { className: 'cartao' },
       el('div', { className: 'cartao-topo' }, el('div', {}, el('h2', { textContent: 'Sugestões de conhecimento' }), el('p', { textContent: 'Correções enviadas pelas atendentes e lacunas que a IA encontrou nas conversas. Você revisa, edita e decide.' })), segmento),
       fila),
     el('div', { className: 'cartao' },
-      el('div', { className: 'cartao-topo' }, el('div', {}, el('h2', { textContent: 'Perfil de cada atendente' }), el('p', { textContent: 'A IA lê as conversas de cada atendente com os clientes no WhatsApp e no CRM e as perguntas que ela faz à assistente, atualiza o perfil de atendimento e aponta o que falta na base.' }))),
+      el('div', { className: 'cartao-topo' }, el('div', {}, el('h2', { textContent: 'Perfil de cada atendente' }), el('p', { textContent: 'A IA lê as conversas de cada atendente com os clientes no WhatsApp e no CRM e as perguntas que ela faz à assistente, atualiza o perfil de atendimento e aponta o que falta na base.' })), verIdeal),
       el('div', { className: 'cartao-corpo', style: 'display:grid;gap:16px' },
         el('div', { className: 'linha-opcao' }, el('div', {}, el('b', { textContent: 'Aprender com o WhatsApp' }),
           el('small', { textContent: 'O Terminal (versão 2.4.0 ou mais nova) registra cada conversa que a atendente abre no WhatsApp. A conversa fica no servidor só até ser analisada e depois é apagada; o que não for analisado em 7 dias também.' })), zap),
@@ -1106,6 +1373,25 @@ function abrirSugestao(s) {
   ajustarDestino();
   $('dlg-sugestao').showModal();
   $('sug-texto').focus();
+  if (s.status === 'pending' && (!$('sug-texto').value.trim() || !$('sug-categoria').value.trim())) preencherSugestao(s);
+}
+// Texto e categoria vazios são preenchidos pela IA ao abrir (uma vez: o rascunho fica gravado na sugestão).
+// Assunto de senha nunca é preenchido.
+async function preencherSugestao(s) {
+  const dica = $('sug-dica'), texto = $('sug-texto'), antes = dica.textContent;
+  dica.textContent = 'Preenchendo o texto e a categoria com a IA…';
+  texto.disabled = true;
+  try {
+    const r = await api('POST', `/neural/suggestions/${s.id}/draft`);
+    if (E.sugestaoAberta !== s || !$('dlg-sugestao').open) return;
+    if (r.passwordTopic) { dica.textContent = 'Assunto de senha: não é preenchido sozinho. Escreva você mesmo.'; return; }
+    if (!texto.value.trim()) texto.value = r.suggestion.proposedContent;
+    if (!$('sug-categoria').value.trim()) $('sug-categoria').value = r.suggestion.category;
+    Object.assign(s, { proposedContent: r.suggestion.proposedContent, category: r.suggestion.category });
+    dica.textContent = antes + ' Rascunho preenchido pela IA: confira as lacunas "___" antes de aprovar.';
+  } catch (e) {
+    if (E.sugestaoAberta === s) dica.textContent = antes + ' (Não deu para preencher sozinho: ' + e.message + ')';
+  } finally { texto.disabled = false; }
 }
 $('sug-rascunho').onclick = async () => {
   const s = E.sugestaoAberta;
@@ -1233,10 +1519,10 @@ document.addEventListener('keydown', (e) => {
 const SITUACAO_CRM = {
   pending: ['Esperando aprovação', 'pending'], failed: ['Não enviada', 'error'], sent: ['Enviada', 'active'],
   rejected: ['Recusada', 'disabled'], human: ['Passada para atendente', 'active'], skipped: ['Não pedia resposta', 'disabled'],
-  outdated: ['Substituída por outra', 'disabled'],
+  outdated: ['Saiu da fila', 'disabled'],
 };
 const DECISAO_CRM = { responder: 'A IA sugere responder', humano: 'A IA sugere passar para uma atendente', nada: 'Não precisa responder' };
-E.crm = null; E.crmTextos = new Map(); E.crmPara = new Map(); E.crmUsuarios = null;
+E.crm = null; E.crmTextos = new Map(); E.crmPara = new Map(); E.crmUsuarios = null; E.abertos = new Map();
 let usuariosCrmPedido = null;
 // Os usuários do CRM, uma vez por abertura da tela (a lista muda pouco).
 function carregarUsuariosCrm() {
@@ -1248,6 +1534,8 @@ async function carregarCrm() {
   try { E.crm = await api('GET', '/neural/crm'); } catch (e) { if (E.vista === 'crm') recado(e.message, true); return; }
   const n = E.crm.pending.length;
   $('n-aprovar').textContent = mil(n); $('n-aprovar').hidden = !n;
+  const margem = E.crm.pending.filter((r) => r.kind === 'margem').length;
+  $('n-siape').textContent = mil(margem); $('n-siape').hidden = !margem;
   // Não redesenha com alguém escrevendo: perderia o cursor.
   const ativo = document.activeElement;
   const editando = (id) => ativo && $(id).contains(ativo) && ['TEXTAREA', 'INPUT', 'SELECT'].includes(ativo.tagName);
@@ -1276,9 +1564,9 @@ function desenharCrm() {
       el('p', { className: 'nota', textContent: 'Agora ficam na aba Mensagens para aprovar, separadas por atendente.' }),
       el('div', { className: 'botoes' }, irAprovar)),
     recentes.length ? el('div', { className: 'cartao' }, el('h2', { textContent: 'Últimas tratadas' }), ...recentes.map((r) => cartaoCrm(r, false))) : null,
-    el('details', { className: 'cartao' }, el('summary', { textContent: `Últimos avisos recebidos do CRM (${c.events.length})` }),
+    manterAberto(el('details', { className: 'cartao' }, el('summary', { textContent: `Últimos avisos recebidos do CRM (${c.events.length})` }),
       el('p', { className: 'nota', textContent: 'O que o CRM mandou, do jeito que chegou. Serve para conferir se a ligação está funcionando.' }),
-      ...(c.events.length ? c.events.map(cartaoAvisoCrm) : [el('p', { className: 'nota', textContent: 'Nenhum aviso recebido ainda.' })]))].filter(Boolean));
+      ...(c.events.length ? c.events.map(cartaoAvisoCrm) : [el('p', { className: 'nota', textContent: 'Nenhum aviso recebido ainda.' })])), 'avisos-crm')].filter(Boolean));
 }
 
 // ================================================== mensagens para aprovar
@@ -1286,6 +1574,17 @@ function desenharCrm() {
 // e enviado volta para a IA como exemplo (o servidor manda as últimas aprovadas, primeiro as da mesma atendente).
 const SEM_ATENDENTE = 'Sem atendente definida';
 E.aprovarFiltro = '';
+
+const diaMes = (iso) => iso.split('-').slice(1).reverse().join('/');
+// Com um período escolhido, a lista só tem os clientes daquelas datas; aqui diz isso e deixa voltar a ver todas.
+function avisoPeriodo(c) {
+  if (!c.lostPeriod) return null;
+  const todas = botao('Mostrar todas as datas', null, 'btn claro mini');
+  todas.title = 'A lista volta a mostrar os clientes de qualquer data, e a busca automática volta a olhar os últimos 15 dias.';
+  todas.onclick = () => agirCrm(todas, () => api('DELETE', '/neural/crm/lost/period'), 'Mostrando os clientes de todas as datas.');
+  return el('div', { className: 'botoes', style: 'align-items:center' },
+    el('p', { className: 'nota', style: 'margin:0', textContent: `Mostrando só os clientes de ${diaMes(c.lostPeriod.from)} a ${diaMes(c.lostPeriod.to)}.${c.lostHidden ? ` ${plural(c.lostHidden, 'cliente de outra data está escondido', 'clientes de outras datas estão escondidos')}.` : ''}` }), todas);
+}
 
 // A busca dos clientes perdidos: no funil Atendimento Portabilidade, quem escreveu por último e está sem resposta
 // há mais de um dia (até 15 dias). Roda sozinha a cada meia hora, das 8h às 18h, de segunda a sábado, se ligada.
@@ -1295,15 +1594,26 @@ function cartaoPerdidos(c) {
   ligar.onclick = () => agirCrm(ligar, () => api('PUT', '/neural/crm/lost', { enabled: !c.lostEnabled }), c.lostEnabled ? 'Busca automática desligada.' : 'Busca automática ligada: roda a cada meia hora, das 8h às 18h.');
   // Período da busca (dias de Brasília, inclusive). Padrão: de 15 dias atrás até ontem.
   const dia = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-  E.perdidosDe ??= dia(15); E.perdidosAte ??= dia(1);
+  E.perdidosDe ??= c.lostPeriod?.from || dia(15); E.perdidosAte ??= c.lostPeriod?.to || dia(1);
   const de = el('input', { type: 'date', className: 'campo', value: E.perdidosDe, min: dia(60), max: dia(0), style: 'width:auto;color-scheme:dark', 'aria-label': 'Data de início da busca' });
   const ate = el('input', { type: 'date', className: 'campo', value: E.perdidosAte, min: dia(60), max: dia(0), style: 'width:auto;color-scheme:dark', 'aria-label': 'Data de fim da busca' });
-  de.onchange = () => { E.perdidosDe = de.value; };
-  ate.onchange = () => { E.perdidosAte = ate.value; };
+  // Trocar a data já filtra a lista (espera a pessoa terminar de digitar; não busca nem gasta IA).
+  const trocou = () => {
+    E.perdidosDe = de.value; E.perdidosAte = ate.value;
+    clearTimeout(E.perdidosEspera);
+    if (!de.value || !ate.value || !de.validity.valid || !ate.validity.valid || de.value > ate.value) return;
+    E.perdidosEspera = setTimeout(() => {
+      if (document.activeElement === de || document.activeElement === ate) document.activeElement.blur();
+      agirCrm(null, () => api('PUT', '/neural/crm/lost/period', { from: de.value, to: ate.value }), `Mostrando só os clientes de ${diaMes(de.value)} a ${diaMes(ate.value)}.`);
+    }, 1200);
+  };
+  de.onchange = trocou;
+  ate.onchange = trocou;
   const agora = botao('Buscar neste período', null, 'btn mini');
   agora.title = 'Procura os clientes que escreveram por último entre as duas datas e ficaram sem resposta. Cada conversa lida usa a IA (no máximo 25 por busca).';
   agora.onclick = async () => {
     if (!de.value || !ate.value) { recado('Preencha a data de início e a data de fim.', true); return; }
+    clearTimeout(E.perdidosEspera);
     if (de.value > ate.value) { recado('A data de início precisa ser antes da data de fim.', true); return; }
     agora.disabled = true; agora.textContent = 'Buscando… (pode levar alguns minutos)';
     try { const r = await api('POST', '/neural/crm/lost/scan', { from: de.value, to: ate.value }); recado(r.message); }
@@ -1317,13 +1627,14 @@ function cartaoPerdidos(c) {
   return el('div', { className: 'cartao' },
     el('div', { className: 'cartao-topo' }, el('div', {},
       el('h2', { textContent: 'Clientes perdidos' }),
-      el('p', { textContent: 'A IA procura no funil Atendimento Portabilidade os clientes que escreveram por último e estão sem resposta há mais de um dia (até 15 dias para trás). Ela lê a conversa, vê quem é a responsável no CRM e escreve a retomada no jeito dela. Quem só mandou "ok" ou "obrigado" fica de fora.' })),
+      el('p', { textContent: 'A IA procura no funil Atendimento Portabilidade os clientes que escreveram por último e estão sem resposta há mais de um dia (até 15 dias para trás). Ela lê a conversa, vê quem é a responsável no CRM e escreve a retomada no jeito dela. Quem só mandou "ok" ou "obrigado" e quem já foi finalizado (Ganho ou Perdido no CRM, ou conversa já encerrada) fica de fora. Se aparecer algum, clique em "Já foi finalizado": a IA aprende.' })),
       selo(c.lostEnabled ? 'active' : 'disabled', c.lostEnabled ? 'Busca automática ligada' : 'Busca automática desligada')),
     el('h4', { textContent: 'Buscar agora, escolhendo o período' }),
     el('p', { className: 'nota', textContent: 'A IA procura os clientes que mandaram a última mensagem entre as duas datas (incluindo os dois dias) e ficaram sem resposta. Quem escreveu há menos de 1 hora fica de fora: a atendente pode estar respondendo. Dá para olhar até 60 dias para trás.' }),
     periodo,
+    avisoPeriodo(c),
     el('h4', { textContent: 'Busca automática' }),
-    el('p', { className: 'nota', textContent: 'Ligada, roda sozinha a cada meia hora, das 8h às 18h, de segunda a sábado, olhando de 15 dias atrás até 24 horas atrás.' }),
+    el('p', { className: 'nota', textContent: `Ligada, roda sozinha a cada meia hora, das 8h às 18h, de segunda a sábado, ${c.lostPeriod ? `olhando só o período escolhido (${diaMes(c.lostPeriod.from)} a ${diaMes(c.lostPeriod.to)}) e quem espera há mais de 24 horas.` : 'olhando de 15 dias atrás até 24 horas atrás.'}` }),
     el('div', { className: 'botoes' }, ligar),
     quandoRodou ? el('p', { className: 'nota', textContent: `Última busca ${quando(quandoRodou)}: ${nota}` }) : el('p', { className: 'nota', textContent: 'A busca ainda não rodou.' }));
 }
@@ -1379,8 +1690,8 @@ function cartaoAvisoCrm(e) {
     el('header', {}, selo(equipe ? 'disabled' : 'pending', equipe ? 'Pontual' : 'Cliente'),
       el('b', { textContent: e.contact || e.phone || (e.conversationId ? `Conversa ${e.conversationId}` : 'Aviso sem conversa') }), el('small', { textContent: quando(e.at) })),
     e.text ? el('div', { className: 'citacao', textContent: e.text }) : el('p', { className: 'nota aviso', textContent: 'Não deu para ler o texto deste aviso.' }),
-    el('details', {}, el('summary', { textContent: 'Ver o aviso completo' }),
-      el('pre', { className: 'citacao', style: 'white-space:pre-wrap;word-break:break-all;max-height:320px;overflow:auto', textContent: e.body })));
+    manterAberto(el('details', {}, el('summary', { textContent: 'Ver o aviso completo' }),
+      el('pre', { className: 'citacao', style: 'white-space:pre-wrap;word-break:break-all;max-height:320px;overflow:auto', textContent: e.body })), `aviso:${e.id}`));
 }
 
 function cartaoLigacaoCrm(c) {
@@ -1414,7 +1725,7 @@ function cartaoCrm(r, editavel) {
   const nome = r.contact || r.phone || `Conversa ${r.conversationId}`;
   const partes = [
     el('header', {}, selo(classe, rotulo), r.kind === 'perdido' ? selo('pending', 'Cliente perdido') : null, el('b', { textContent: nome }), r.attendant ? el('small', { textContent: `Atendente: ${r.attendant}` }) : null,
-      r.waitingSince ? el('small', { textContent: `sem resposta desde ${quando(r.waitingSince)}` }) : null, r.contact && r.phone ? el('small', { textContent: r.phone }) : null, el('small', { textContent: quando(r.sentAt || r.createdAt) })),
+      r.contact && r.phone ? el('small', { textContent: r.phone }) : null, r.sentAt ? el('small', { textContent: `enviada ${quando(r.sentAt)}` }) : r.waitingSince ? el('small', { textContent: `sem resposta desde ${quando(r.waitingSince)}` }) : el('small', { textContent: quando(r.createdAt) })),
     el('div', { className: 'citacao' }, el('b', { textContent: 'Cliente escreveu' }), r.incoming),
   ];
   if (editavel) {
@@ -1450,17 +1761,84 @@ function cartaoCrm(r, editavel) {
     recusar.onclick = async () => { if (await agirCrm(recusar, () => api('POST', `/neural/crm/replies/${r.id}/reject`), 'Resposta recusada. Nada foi enviado.')) E.crmTextos.delete(r.id); };
     if (r.decision) partes.push(el('p', { className: 'nota', textContent: DECISAO_CRM[r.decision] || '' }));
     // O perdido já é da atendente no CRM: não há para quem passar. Recusar deixa com ela, sem mandar nada.
-    const botoesDela = r.kind === 'perdido' ? [aprovar, recusar] : [aprovar, humano, para, recusar];
+    const finalizado = botao('Já foi finalizado', null, 'btn claro mini');
+    finalizado.title = 'Não envia nada, tira o cliente desta lista e ensina a IA a deixar de fora conversas parecidas.';
+    finalizado.onclick = async () => { if (await agirCrm(finalizado, () => api('POST', `/neural/crm/replies/${r.id}/finished`), `${nome} marcado como já finalizado. Nada foi enviado.`)) E.crmTextos.delete(r.id); };
+    const botoesDela = r.kind === 'perdido' ? [aprovar, finalizado, recusar] : [aprovar, humano, para, recusar];
     if (r.kind === 'perdido' && r.decision === 'humano') partes.push(el('p', { className: 'aviso', textContent: 'A IA acha que só a atendente pode responder este cliente. Se concordar, recuse e avise a atendente.' }));
     partes.push(el('b', { textContent: 'Resposta para o cliente (você pode editar)' }), campo, el('div', { className: 'botoes' }, ...botoesDela));
   } else if (r.reply) {
     partes.push(el('div', { className: 'citacao' }, el('b', { textContent: r.status === 'sent' || r.status === 'human' ? 'Enviado' : 'Resposta escrita' }), r.reply));
-    if (r.draft && r.draft.trim() !== r.reply.trim()) partes.push(el('details', {}, el('summary', { textContent: 'O que a IA tinha escrito (corrigido antes de enviar)' }), el('div', { className: 'citacao', style: 'white-space:pre-wrap', textContent: r.draft })));
+    if (r.draft && r.draft.trim() !== r.reply.trim()) partes.push(manterAberto(el('details', {}, el('summary', { textContent: 'O que a IA tinha escrito (corrigido antes de enviar)' }), el('div', { className: 'citacao', style: 'white-space:pre-wrap', textContent: r.draft })), `rascunho:${r.id}`));
   }
   if (r.reason) partes.push(el('p', { className: 'nota', textContent: `Motivo da IA: ${r.reason}${r.reviewedBy ? ` · ${r.reviewedBy}` : ''}` }));
   if (r.error) partes.push(el('p', { className: r.status === 'human' ? 'nota' : 'erro', textContent: r.error }));
-  partes.push(el('details', {}, el('summary', { textContent: 'Ver a conversa' }), el('div', { className: 'citacao', style: 'white-space:pre-wrap', textContent: r.transcript })));
+  partes.push(detalhesConversa('Ver a conversa', r.transcript, `conversa:${r.id}`));
   return el('div', { className: 'sugestao' }, ...partes);
+}
+
+// A conversa salva vem em texto ("[19/11 16:27] Cliente: ..." / "[19/11 16:32] Pontual: (Nome) ...").
+// Aqui ela vira balões: cliente à esquerda, equipe à direita com o nome de quem escreveu,
+// um separador a cada dia e as últimas mensagens do cliente marcadas como "sem resposta".
+function detalhesConversa(titulo, transcricao, chave) {
+  const caixa = el('div', { className: 'conversa' });
+  const detalhes = el('details', { className: 'ver-conversa' }, el('summary', { textContent: titulo }), caixa);
+  const preencher = () => { if (!caixa.childElementCount) caixa.append(...baloesDaConversa(transcricao || '')); };
+  const rolagem = `rolagem:${chave}`;
+  if (E.abertos.has(chave)) {
+    // Já estava aberta antes de a tela se redesenhar: volta aberta e na mesma altura da leitura.
+    preencher();
+    requestAnimationFrame(() => { caixa.scrollTop = E.abertos.get(rolagem) ?? caixa.scrollHeight; });
+  }
+  detalhes.addEventListener('toggle', () => {
+    if (!detalhes.open) { E.abertos.delete(rolagem); return; }
+    if (caixa.childElementCount) return;
+    preencher();
+    caixa.scrollTop = caixa.scrollHeight;
+  });
+  caixa.addEventListener('scroll', () => { if (caixa.isConnected && detalhes.open) E.abertos.set(rolagem, caixa.scrollTop); });
+  return manterAberto(detalhes, chave);
+}
+
+// A tela do CRM se redesenha a cada 10 segundos. O que a pessoa abriu continua aberto até ela mesma fechar.
+function manterAberto(detalhes, chave) {
+  detalhes.open = E.abertos.has(chave);
+  detalhes.addEventListener('toggle', () => { if (detalhes.open) E.abertos.set(chave, true); else E.abertos.delete(chave); });
+  return detalhes;
+}
+
+function baloesDaConversa(texto) {
+  const falas = [];
+  for (const linha of texto.split(/\r\n?|\n/)) {
+    const m = /^\[(\d{2}\/\d{2}) (\d{2}:\d{2})\] (Cliente|Pontual): ?(.*)$/.exec(linha);
+    if (m) {
+      let quem = '', corpo = m[4];
+      const nome = m[3] === 'Pontual' && /^\(([^)]{1,80})\) ?([\s\S]*)$/.exec(corpo);
+      if (nome) { quem = nome[1]; corpo = nome[2]; }
+      falas.push({ dia: m[1], hora: m[2], equipe: m[3] === 'Pontual', quem, texto: corpo });
+    } else if (falas.length) {
+      falas[falas.length - 1].texto += '\n' + linha;
+    } else if (linha.trim()) {
+      falas.push({ dia: '', hora: '', equipe: false, quem: '', texto: linha, cortada: true });
+    }
+  }
+  if (!falas.length) return [el('p', { className: 'nota', textContent: texto.trim() || 'Sem mensagens salvas.' })];
+
+  const ultimaDaEquipe = falas.map(f => f.equipe).lastIndexOf(true);
+  const saida = [];
+  let diaAtual = '';
+  falas.forEach((f, i) => {
+    if (f.cortada) { saida.push(el('div', { className: 'conversa-dia', textContent: '… começo da conversa cortado' })); }
+    if (f.dia && f.dia !== diaAtual) { diaAtual = f.dia; saida.push(el('div', { className: 'conversa-dia', textContent: f.dia })); }
+    const semResposta = !f.equipe && i > ultimaDaEquipe;
+    const topo = el('div', { className: 'balao-topo' },
+      el('b', { textContent: f.equipe ? (f.quem || 'Pontual') : 'Cliente' }),
+      el('small', { textContent: f.hora }));
+    if (semResposta) topo.append(el('span', { className: 'balao-alerta', textContent: 'sem resposta' }));
+    saida.push(el('div', { className: `balao-msg ${f.equipe ? 'equipe' : 'cliente'}${semResposta ? ' sem-resposta' : ''}` },
+      topo, el('div', { className: 'balao-texto', textContent: f.texto.trim() })));
+  });
+  return saida;
 }
 
 

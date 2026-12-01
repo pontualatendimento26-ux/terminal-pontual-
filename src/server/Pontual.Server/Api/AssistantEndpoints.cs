@@ -30,7 +30,7 @@ public static class AssistantEndpoints
     private const int MaxScript = 60_000;
     private const int MaxAllScripts = KnowledgeLimits.All;
     private const int MaxProfileInstructions = 4000;
-    internal const int MaxGeneralInstructions = 8000;
+    internal const int MaxGeneralInstructions = 30_000;
     private const int MaxScripts = KnowledgeLimits.Items;
     private const int MaxFeedback = 2000;
 
@@ -714,6 +714,9 @@ public static class AssistantEndpoints
 
             if (await SetAsync(db, TextSetting.AssistantInstructions, instructions, ct))
             {
+                // Este texto é o manual de comportamento: cada mudança vira uma versão.
+                await Pontual.Server.Rh.ManualHistory.RecordAsync(
+                    db, instructions, admin, null, context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime, ct);
                 changes.Add("alterou as orientações gerais da assistente");
             }
         }

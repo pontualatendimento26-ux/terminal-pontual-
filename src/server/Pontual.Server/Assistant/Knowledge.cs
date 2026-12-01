@@ -1,4 +1,4 @@
-using System.IO.Compression;
+﻿using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using System.Xml;
@@ -15,7 +15,7 @@ public static class KnowledgeLimits
 {
     /// <summary>Tamanho máximo de um conhecimento (um documento longo cabe; um livro inteiro deve ser dividido).</summary>
     public const int Item = 600_000;
-    public const int All = 12_000_000;
+    public const int All = 50_000_000;
     public const int Items = 2000;
     public const int Upload = 20 * 1024 * 1024;
 
@@ -23,7 +23,7 @@ public static class KnowledgeLimits
     /// Até este total de caracteres ligados, a IA recebe a base inteira a cada pergunta (mais preciso, e o
     /// cache torna barato). Acima disso ela recebe o índice e abre só o que a pergunta pede.
     /// </summary>
-    public const int InlineBudget = 200_000;
+    public const int InlineBudget = 300_000;
 
     /// <summary>No modo índice, um conhecimento longo é lido em partes deste tamanho.</summary>
     public const int Part = 24_000;
@@ -128,7 +128,7 @@ public static class KnowledgeText
         var hits = new List<Hit>();
         foreach (var item in items)
         {
-            var head = Fold($"{item.Title} {item.Bank} {item.Category} {item.Keywords} {item.Description}");
+            var head = Fold($"{item.Title} {item.Bank} {item.Category} {item.Uf} {item.Keywords} {item.Description}");
             var parts = Parts(item.Content);
             Hit? best = null;
             for (var p = 0; p < parts.Count; p++)

@@ -1,4 +1,4 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -19,12 +19,93 @@ public sealed class TestApp : WebApplicationFactory<Program>
     /// <summary>Pasta das gravações de tela deste teste (nunca a pasta de verdade).</summary>
     public string RecordingsPath { get; } = Path.Combine(Path.GetTempPath(), $"pontual-gravacoes-{Guid.NewGuid():N}");
 
+    /// <summary>Conexão de administrador do Postgres para os testes (variável PONTUAL_TEST_POSTGRES); vazia = SQLite.</summary>
+    private static readonly string? PostgresAdmin = Environment.GetEnvironmentVariable("PONTUAL_TEST_POSTGRES") is { Length: > 0 } admin ? admin : null;
+
+    // Tem de valer antes do primeiro uso do Npgsql (o CREATE DATABASE abaixo), igual ao Program.cs.
+    static TestApp()
+    {
+        AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+        // Teste que não fecha o servidor deixa o banco para trás, e o fim da execução não avisa: a execução
+        // seguinte apaga as sobras da anterior antes de começar.
+        if (PostgresAdmin is not null)
+        {
+            using var connection = new Npgsql.NpgsqlConnection(PostgresAdmin);
+            connection.Open();
+            var stale = new List<string>();
+            using (var list = connection.CreateCommand())
+            {
+                list.CommandText = "SELECT datname FROM pg_database WHERE datname LIKE 'pontual!_teste!_%' ESCAPE '!'";
+                using var reader = list.ExecuteReader();
+                while (reader.Read())
+                {
+                    stale.Add(reader.GetString(0));
+                }
+            }
+
+            foreach (var name in stale)
+            {
+                Drop(name);
+            }
+        }
+    }
+
+    private static void Drop(string name)
+    {
+        using var connection = new Npgsql.NpgsqlConnection(PostgresAdmin);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)";
+        command.ExecuteNonQuery();
+    }
+
+    private readonly string _postgresName = $"pontual_teste_{Guid.NewGuid():N}";
+    private bool _postgresCreated;
+
+    private string? PostgresDatabase()
+    {
+        if (PostgresAdmin is null)
+        {
+            return null;
+        }
+
+        if (!_postgresCreated)
+        {
+            using var connection = new Npgsql.NpgsqlConnection(PostgresAdmin);
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = $"CREATE DATABASE \"{_postgresName}\"";
+            command.ExecuteNonQuery();
+            _postgresCreated = true;
+        }
+
+        return new Npgsql.NpgsqlConnectionStringBuilder(PostgresAdmin) { Database = _postgresName }.ConnectionString;
+    }
+
+    private void DropPostgresDatabase()
+    {
+        if (!_postgresCreated || PostgresAdmin is null)
+        {
+            return;
+        }
+
+        Npgsql.NpgsqlConnection.ClearAllPools();
+        Drop(_postgresName);
+    }
+
     private readonly string _databasePath = Path.Combine(Path.GetTempPath(), $"pontual-test-{Guid.NewGuid():N}.db");
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting("Database:Path", _databasePath);
+        if (PostgresDatabase() is { } postgres)
+        {
+            // PONTUAL_TEST_POSTGRES ligado: cada teste ganha um banco Postgres só dele, apagado no fim.
+            builder.UseSetting("Database:Provider", "postgres");
+            builder.UseSetting("Database:Postgres", postgres);
+        }
+
         builder.UseSetting("Recordings:Path", RecordingsPath);
         builder.UseSetting("Recordings:MinFreeGB", "0");
         if (AssistantModel is { } model)
@@ -56,6 +137,7 @@ public sealed class TestApp : WebApplicationFactory<Program>
     {
         base.Dispose(disposing);
         SqliteConnection.ClearAllPools();
+        DropPostgresDatabase();
         try
         {
             Directory.Delete(RecordingsPath, recursive: true);

@@ -29,6 +29,13 @@ public sealed class PontualDb(DbContextOptions<PontualDb> options) : DbContext(o
     public DbSet<KnowledgeSuggestion> KnowledgeSuggestions => Set<KnowledgeSuggestion>();
     public DbSet<AssistantFeedback> AssistantFeedback => Set<AssistantFeedback>();
     public DbSet<AttendantInsight> AttendantInsights => Set<AttendantInsight>();
+    public DbSet<AttendantInsightSnapshot> AttendantInsightHistory => Set<AttendantInsightSnapshot>();
+    public DbSet<ManualVersion> ManualVersions => Set<ManualVersion>();
+    public DbSet<RhApiKey> RhApiKeys => Set<RhApiKey>();
+    public DbSet<RhToken> RhTokens => Set<RhToken>();
+    public DbSet<CrmOutcome> CrmOutcomes => Set<CrmOutcome>();
+    public DbSet<RhQuestion> RhQuestions => Set<RhQuestion>();
+    public DbSet<RhClientPersona> RhPersonas => Set<RhClientPersona>();
     public DbSet<WhatsAppCapture> WhatsAppCaptures => Set<WhatsAppCapture>();
     public DbSet<CoverageReply> CoverageReplies => Set<CoverageReply>();
     public DbSet<ScreenRecording> ScreenRecordings => Set<ScreenRecording>();
@@ -132,6 +139,25 @@ public sealed class PontualDb(DbContextOptions<PontualDb> options) : DbContext(o
         {
             e.HasIndex(r => new { r.DeviceId, r.Status });
             e.HasIndex(r => new { r.DeviceId, r.Contact });
+        });
+
+        modelBuilder.Entity<RhApiKey>(e => e.HasIndex(k => k.KeyHash).IsUnique());
+        modelBuilder.Entity<RhToken>(e =>
+        {
+            e.HasIndex(t => t.TokenHash).IsUnique();
+            e.HasIndex(t => t.IssuedAt);
+        });
+
+        modelBuilder.Entity<CrmOutcome>(e =>
+        {
+            e.HasKey(o => o.ConversationId);
+            e.HasIndex(o => o.LastAt);
+        });
+
+        modelBuilder.Entity<AttendantInsightSnapshot>(e =>
+        {
+            e.ToTable("AttendantInsightHistory");
+            e.HasIndex(s => new { s.DeviceId, s.At });
         });
 
         modelBuilder.Entity<AttendantInsight>(e =>

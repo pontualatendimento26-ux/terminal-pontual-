@@ -1,4 +1,4 @@
-using System.Threading.RateLimiting;
+﻿using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Pontual.Domain.Authorization;
@@ -22,34 +22,57 @@ if (int.TryParse(Environment.GetEnvironmentVariable("PONTUAL_PORT"), out var por
 // Nenhuma rota precisa de corpo grande; o maior é um lote de 100 eventos.
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 256 * 1024);
 
+// Conexão com o Postgres (fora do Git): banco.json ao lado do executável, gerado pelo gerar-pacote-central.ps1.
+builder.Configuration.AddJsonFile(Path.Combine(AppContext.BaseDirectory, "banco.json"), optional: true, reloadOnChange: false);
+
+// As datas continuam DateTime em UTC, gravadas como "timestamp" (sem fuso), igual ao que o SQLite guardava.
+AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+
+builder.Services.AddSingleton(services => DataFolder.From(services.GetRequiredService<IConfiguration>()));
 builder.Services.AddDbContext<PontualDb>((services, options) =>
 {
     // Lido aqui, e não antes, para valer também a configuração injetada pelos testes.
-    var configured = services.GetRequiredService<IConfiguration>()["Database:Path"];
-    var path = string.IsNullOrWhiteSpace(configured)
-        ? Path.Combine(AppContext.BaseDirectory, "data", "pontual.db")
-        : Path.GetFullPath(configured);
-    options.UseSqlite($"Data Source={path}");
+    var configuration = services.GetRequiredService<IConfiguration>();
+    if (DatabaseProvider.IsPostgres(configuration))
+    {
+        options.UseNpgsql(DatabaseProvider.PostgresConnection(configuration));
+    }
+    else
+    {
+        options.UseSqlite($"Data Source={DataFolder.SqlitePath(configuration)}");
+    }
 });
 
 builder.Services.AddSingleton(TimeProvider.System);
+// Homologação (cópia dos dados reais): sem as tarefas de fundo, para não mandar mensagem a cliente, gastar IA nem apagar nada.
+var backgroundWork = !builder.Configuration.GetValue<bool>("Homologacao:SemTarefas");
 builder.Services.AddSingleton<AuditWriter>();
 builder.Services.AddSingleton<StepUp>();
 builder.Services.AddHttpContextAccessor();
-builder.Services.AddHostedService<Pontual.Server.Data.RetentionWorker>();
+if (backgroundWork) { builder.Services.AddHostedService<Pontual.Server.Data.RetentionWorker>(); }
 builder.Services.AddSingleton<ScreenWatch>();
 // Gravação da tela das atendentes: vídeos cifrados fora da pasta da Central, apagados depois de 3 meses.
 builder.Services.AddSingleton<RecordingStore>();
-builder.Services.AddHostedService<RecordingCleanup>();
+if (backgroundWork) { builder.Services.AddHostedService<RecordingCleanup>(); }
 builder.Services.AddSingleton<Pontual.Server.Assistant.AssistantUsageLog>();
 builder.Services.AddSingleton<Pontual.Server.Assistant.IAssistantModel, Pontual.Server.Assistant.ClaudeAssistantModel>();
 // Lê as conversas novas das atendentes de tempos em tempos (perfil de atendimento e sugestões para a base).
-builder.Services.AddHostedService<Pontual.Server.Assistant.AnalysisWorker>();
+if (backgroundWork) { builder.Services.AddHostedService<Pontual.Server.Assistant.AnalysisWorker>(); }
+// Agente RH: a porta por onde ele lê a Central Neural (pontos fortes, conhecimento e casos anônimos).
+builder.Services.AddScoped<Pontual.Server.Rh.IRhCentral, Pontual.Server.Rh.RhCentral>();
+// O que a Central empresta à Central de RH chamando a IA (conferir resposta, reação de cliente, personas), com prazo.
+builder.Services.AddSingleton(Pontual.Server.Rh.RhAiOptions.Default);
+builder.Services.AddScoped<Pontual.Server.Rh.IRhAi, Pontual.Server.Rh.RhAi>();
 // Clientes do CRM: o webhook recebe as mensagens, o worker pede a resposta à IA, a Central Neural aprova e envia.
 builder.Services.AddSingleton<CrmQueue>();
 builder.Services.AddSingleton(services => new Pontual.Server.Assistant.CrmClient(services.GetRequiredService<TimeProvider>()));
-builder.Services.AddHostedService<CrmWorker>();
-builder.Services.AddHostedService<Pontual.Server.Assistant.CrmLostWorker>();
+if (backgroundWork) { builder.Services.AddHostedService<CrmWorker>(); }
+if (backgroundWork) { builder.Services.AddHostedService<Pontual.Server.Assistant.CrmLostWorker>(); }
+// Desfecho dos atendimentos: a etapa do cartão de cada cliente no CRM (Ganho, Perdido…), conferida aos poucos.
+if (backgroundWork) { builder.Services.AddHostedService<Pontual.Server.Assistant.CrmOutcomeWorker>(); }
+// Valor liberado do SIAPE: todo mês a Central lê a base no SQL da Kamila, a IA escreve e a mensagem sai pelo CRM.
+builder.Services.AddSingleton<Pontual.Server.Assistant.ISiapeSource, Pontual.Server.Assistant.SqlSiapeSource>();
+if (backgroundWork) { builder.Services.AddHostedService<Pontual.Server.Assistant.SiapeMarginWorker>(); }
 // Consulta de CPF no Nexus pelo chat da IA (a Central chama a API de integração do Nexus).
 builder.Services.AddSingleton(services => new Pontual.Server.Assistant.NexusClient(services.GetRequiredService<TimeProvider>()));
 builder.Services.AddSingleton<IPasswordHasher<Admin>, PasswordHasher<Admin>>();
@@ -83,6 +106,18 @@ builder.Services.AddRateLimiter(options =>
     // O CRM avisa cada mensagem de cliente; o teto só segura um envio em laço.
     options.AddPolicy(CrmEndpoints.WebhookRateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
         "crm:" + Client(context), _ => new FixedWindowRateLimiterOptions { PermitLimit = 600, Window = TimeSpan.FromMinutes(1) }));
+
+    // Rotas do RH que chamam a IA: teto por chave (ou por sessão do painel), para um laço não gastar o saldo.
+    options.AddPolicy(RhEndpoints.AiRateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
+        // Com o cofre, cada pedido traz um token diferente: conta pela chave dona do token, não pelo cabeçalho.
+        "rh-ai:" + (context.Items[Pontual.Server.Rh.RhKeys.ItemKey] is RhApiKey rhKey ? rhKey.Id.ToString()
+            : Secrets.Sha256(context.Request.Headers.Authorization.ToString() + context.Request.Cookies[AccountEndpoints.CookieName])),
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 30, Window = TimeSpan.FromMinutes(1) }));
+
+    // O cofre: tokens de uso único da Central de RH, até 300 por minuto por chave.
+    options.AddPolicy(RhEndpoints.TokenRateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
+        "rh-token:" + (context.Items[Pontual.Server.Rh.RhKeys.ItemKey] is RhApiKey tokenKey ? tokenKey.Id.ToString() : "?"),
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 300, Window = TimeSpan.FromMinutes(1) }));
 
     // Cada pergunta à assistente custa uma chamada paga à IA: o teto por máquina é bem mais baixo.
     options.AddPolicy(AssistantEndpoints.RateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
@@ -167,7 +202,13 @@ app.Use(async (context, next) =>
 {
     var endpoint = context.GetEndpoint();
 
-    if (endpoint?.Metadata.GetMetadata<PanelRoute>() is { } panel)
+    // A Central de RH entra com a chave de API, e só nas rotas do RH marcadas para isso.
+    if (endpoint?.Metadata.GetMetadata<Pontual.Server.Rh.RhKeyRoute>() is not null && Pontual.Server.Rh.RhKeys.Token(context) is { } rhToken)
+    {
+        // O cofre confere o IP, gasta o token de uso único ou, com a chave fixa, só deixa pedir token quando o token é exigido.
+        context.Items[Pontual.Server.Rh.RhKeys.ItemKey] = await Pontual.Server.Rh.RhVault.AuthenticateAsync(context, endpoint, rhToken, context.RequestAborted);
+    }
+    else if (endpoint?.Metadata.GetMetadata<PanelRoute>() is { } panel)
     {
         if (!HttpMethods.IsGet(context.Request.Method) && context.Request.Headers["X-Pontual"] != "1")
         {
@@ -248,6 +289,7 @@ var api = app.MapGroup("/api/v1");
 api.MapGet("/health", () => Results.Ok(new { ok = true, version = "1.0.0" }));
 AccountEndpoints.Map(api);
 DeviceEndpoints.Map(api);
+WallpaperEndpoints.Map(api);
 ItemEndpoints.Map(api);
 MonitorEndpoints.Map(api);
 TerminalEndpoints.Map(api);
@@ -257,9 +299,11 @@ RecordingEndpoints.Map(api);
 SharedPhoneEndpoints.Map(api);
 AssistantEndpoints.Map(api);
 NeuralEndpoints.Map(api);
+RhEndpoints.Map(api);
 CoverageEndpoints.Map(api);
 CrmEndpoints.Map(api);
 NexusEndpoints.Map(api);
+SiapeEndpoints.Map(api);
 ChromeEndpoints.Map(api);
 AppEndpoints.Map(api);
 

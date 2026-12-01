@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using Pontual.Domain.Audit;
 using Pontual.Domain.Authorization;
 
@@ -47,6 +47,23 @@ public sealed class Device
     /// para abri-los. Começa desligado; o TI liga computador por computador.
     /// </summary>
     public bool StoreApps { get; set; }
+    /// <summary>
+    /// Modo leve, para computador fraco: gravação menor, abas paradas em economia e vigias mais espaçadas.
+    /// Começa desligado; o TI liga computador por computador.
+    /// </summary>
+    public bool LightMode { get; set; }
+    /// <summary>
+    /// Cofre de senhas do navegador interno, para um Terminal dedicado a uma atendente: o WebView2 volta a oferecer
+    /// guardar e preencher a senha nos sites (como o Chrome), no perfil próprio do Terminal. Começa desligado; o TI liga computador por computador.
+    /// </summary>
+    public bool SavePasswords { get; set; }
+    /// <summary>
+    /// Papel de parede da tela inicial: nome do arquivo na pasta <c>papeis-de-parede</c> (ao lado do banco), ou vazio.
+    /// O TI envia a imagem no painel do computador; a tela inicial busca com o token da máquina.
+    /// </summary>
+    public string Wallpaper { get; set; } = "";
+    /// <summary>Papel de parede repetido como azulejo (para padrões). Desligado = uma imagem só, cobrindo a tela.</summary>
+    public bool WallpaperTile { get; set; }
     public DateTime? LastSeenAt { get; set; }
     public DateTime? SessionStartedAt { get; set; }
     public string AppsInUseJson { get; set; } = "[]";
@@ -287,6 +304,10 @@ public sealed class TextSetting
 {
     /// <summary>Chave da API da IA, guardada cifrada (ver <c>AssistantSecrets</c>).</summary>
     public const string AssistantApiKey = "assistant.apiKey";
+    /// <summary>"1" faz o cofre da Central de RH exigir um token de uso único em cada requisição (a chave fixa só pede o token).</summary>
+    public const string RhRequireToken = "rh.requireToken";
+    /// <summary>IPs de onde a chave e os tokens da Central de RH são aceitos, separados por vírgula; vazio = qualquer um.</summary>
+    public const string RhAllowedIps = "rh.allowedIps";
     public const string AssistantModel = "assistant.model";
     /// <summary>Orientações gerais da Pontual, válidas para todas as atendentes.</summary>
     public const string AssistantInstructions = "assistant.instructions";
@@ -294,6 +315,10 @@ public sealed class TextSetting
     public const string AssistantScriptsSeeded = "assistant.scriptsSeeded";
     /// <summary>Nomes (um por linha) dos arquivos da pasta <c>sistemas-iniciais</c> já carregados na base.</summary>
     public const string AssistantSystemsSeeded = "assistant.systemsSeeded";
+    /// <summary>Nomes (um por linha) dos arquivos da pasta <c>respostas-aprendizado</c> já aplicados às sugestões.</summary>
+    public const string AssistantAnswersApplied = "assistant.answersApplied";
+    /// <summary>Nomes (um por linha) dos arquivos da pasta <c>convenios-iniciais</c> já carregados na base.</summary>
+    public const string AssistantAgreementsSeeded = "assistant.agreementsSeeded";
 
     /// <summary>Marca da limpeza única que tirou o site "Teams" (fica só o aplicativo Microsoft Teams).</summary>
     public const string TeamsSiteRemoved = "items.teamsSiteRemoved";
@@ -305,6 +330,8 @@ public sealed class TextSetting
     public const string AssistantWhatsAppLearning = "assistant.whatsappLearning";
     /// <summary>Perfis montados a partir de históricos de conversas importados: objeto JSON nome da atendente → perfil.</summary>
     public const string AssistantImportedProfiles = "assistant.importedProfiles";
+    /// <summary>Perfil da atendente ideal, montado pela IA com os pontos fortes de todas (ver <c>IdealAttendant</c>).</summary>
+    public const string AssistantIdealProfile = "assistant.idealProfile";
 
     /// <summary>"0" desliga a gravação da tela das atendentes; o padrão é ligada.</summary>
     public const string RecordingEnabled = "recording.enabled";
@@ -323,12 +350,44 @@ public sealed class TextSetting
     public const string CrmEnabled = "crm.enabled";
     /// <summary>"1" liga a busca dos clientes perdidos (ver <c>CrmLost</c>); o padrão é desligada.</summary>
     public const string CrmLostEnabled = "crm.lostEnabled";
+    /// <summary>O período escolhido na tela ("2026-11-01|2026-11-20", dias de Brasília); vazio quando não há.</summary>
+    public const string CrmLostPeriod = "crm.lostPeriod";
     /// <summary>Quando a busca dos perdidos rodou por último e o que achou, para a tela.</summary>
     public const string CrmLostLastRun = "crm.lostLastRun";
+    /// <summary>A última rodada das etiquetas por tipo de cliente ("quando|rodando ou pronto|nota"; ver <c>CrmTags</c>).</summary>
+    public const string CrmTagsLastRun = "crm.tagsLastRun";
     /// <summary>Endereço da API de integração do Nexus, ex.: http://192.168.0.171:3001/api/integracao/v1.</summary>
     public const string NexusUrl = "nexus.url";
     /// <summary>Token da Central no Nexus, cifrado como a chave da IA (ver <c>AssistantSecrets</c>).</summary>
     public const string NexusToken = "nexus.token";
+
+    // Valor liberado do SIAPE (ver <c>SiapeMargin</c>): a base do SQL Server na máquina da Kamila.
+    /// <summary>Servidor SQL, no formato IP,porta (ex.: 192.168.0.160,1433).</summary>
+    public const string SiapeServer = "siape.server";
+    public const string SiapeDatabase = "siape.database";
+    public const string SiapeUser = "siape.user";
+    /// <summary>Senha do login SQL, cifrada como a chave da IA.</summary>
+    public const string SiapePassword = "siape.password";
+    /// <summary>"1" liga a busca mensal; o padrão é desligada.</summary>
+    public const string SiapeEnabled = "siape.enabled";
+    /// <summary>"1" manda a mensagem ao cliente sem passar pela aprovação; o padrão é esperar aprovação.</summary>
+    public const string SiapeAutoSend = "siape.autoSend";
+    /// <summary>Dia do mês a partir do qual a busca roda (1 a 28).</summary>
+    public const string SiapeDay = "siape.day";
+    /// <summary>Quantas mensagens no máximo por mês.</summary>
+    public const string SiapeMax = "siape.max";
+    /// <summary>Valor liberado total mínimo (R$, coluna TOTAL_LIBERADO) para o servidor entrar; o dono pediu R$ 1.000.</summary>
+    public const string SiapeMinLiberado = "siape.minLiberado";
+    /// <summary>Nome da tabela do mês; vazio = automático (a mais nova com telefone e valor liberado).</summary>
+    public const string SiapeTable = "siape.table";
+    /// <summary>A linha de WhatsApp do CRM (bot_id) por onde as mensagens saem.</summary>
+    public const string SiapeBotId = "siape.botId";
+    /// <summary>Nome da atendente cujo jeito de escrever a IA imita; vazio = jeito geral da equipe.</summary>
+    public const string SiapeAttendant = "siape.attendant";
+    /// <summary>Quando a busca rodou por último e o que achou, para a tela.</summary>
+    public const string SiapeLastRun = "siape.lastRun";
+    /// <summary>"2026-12": o mês (de Brasília) em que a busca automática já rodou.</summary>
+    public const string SiapeLastMonth = "siape.lastMonth";
 
     public required string Key { get; set; }
     public string Value { get; set; } = "";
@@ -403,6 +462,21 @@ public sealed class AssistantScript
     public long FileSize { get; set; }
     public string FileStatus { get; set; } = "";
     public string FileError { get; set; } = "";
+
+    /// <summary>UF do convênio (GO, MT, MS, TO, DF...). Vazio quando o conhecimento não é de um convênio.</summary>
+    public string Uf { get; set; } = "";
+    /// <summary>
+    /// Posição de venda dentro do banco: 1 = o roteiro que mais vende, 2 o seguinte... 0 = sem ranking. Marcado à
+    /// mão pela gestão na Central Neural; é o que a IA usa quando a atendente pergunta "qual o melhor roteiro".
+    /// </summary>
+    public int SalesRank { get; set; }
+    /// <summary>De onde veio o ranking (ex.: "Nov/2026: 32 propostas pagas"). Vai para a IA junto do ranking.</summary>
+    public string SalesNote { get; set; } = "";
+    /// <summary>
+    /// Dados estruturados do convênio (prazo, margem, averbadora, idade x valor, arquivo no portal...), em JSON
+    /// de chave → texto. A Central Neural monta os cartões com eles; a IA lê a versão em texto no conteúdo.
+    /// </summary>
+    public string DetailsJson { get; set; } = "";
 }
 
 /// <summary>Ligação entre dois conhecimentos (ex.: um roteiro e o documento do banco). Não tem direção.</summary>
@@ -498,6 +572,163 @@ public sealed class AttendantInsight
     /// <summary>Último aviso do CRM já analisado: a próxima análise lê só o que a atendente escreveu depois.</summary>
     public long CrmAnalyzedThroughEventId { get; set; }
     /// <summary>Quantas conversas do CRM já entraram na análise.</summary>
+    public int CrmAnalyzed { get; set; }
+}
+
+/// <summary>
+/// O desfecho de um atendimento do CRM: a etapa do cartão do cliente no funil ("Ganho", "Perdido"…) e quem conduziu.
+/// Não guarda nome nem telefone do cliente, e continua valendo depois que as mensagens do CRM são apagadas.
+/// </summary>
+public sealed class CrmOutcome
+{
+    /// <summary>ID da conversa no CRM.</summary>
+    public string ConversationId { get; set; } = "";
+    /// <summary>A etapa como o CRM escreve; vazio = sem cartão no funil ou ainda não informada.</summary>
+    public string Stage { get; set; } = "";
+    /// <summary>Quando a Central viu esta etapa pela primeira vez (não é a hora exata em que o CRM mudou).</summary>
+    public DateTime? StageSince { get; set; }
+    public DateTime CheckedAt { get; set; }
+    /// <summary>Nome, no CRM, de quem mais escreveu pela equipe na conversa.</summary>
+    public string Sender { get; set; } = "";
+    public DateTime FirstAt { get; set; }
+    public DateTime LastAt { get; set; }
+    public int ClientLines { get; set; }
+    public int TeamLines { get; set; }
+}
+
+/// <summary>
+/// Uma questão do banco de questões do Agente RH, enviada pela Central de RH (o <see cref="Id"/> é o mesmo de lá).
+/// Fica à parte da base de conhecimento: tem gabarito, então a assistente das atendentes, o cliente simulado e a
+/// análise nunca leem esta tabela. Só as rotas <c>/api/v1/rh/questions</c> e a tela do Agente RH.
+/// </summary>
+public sealed class RhQuestion
+{
+    public Guid Id { get; set; }
+    /// <summary>O código da competência que a questão mede.</summary>
+    public string Competence { get; set; } = "";
+    /// <summary><see cref="RhQuestionKind"/>.</summary>
+    public string Kind { get; set; } = RhQuestionKind.Written;
+    public string Statement { get; set; } = "";
+    /// <summary>As alternativas da múltipla escolha, em JSON: [{"id":"a","text":"…"}]. Vazio na escrita.</summary>
+    public string AlternativesJson { get; set; } = "";
+    /// <summary>O id da alternativa certa; vazio na escrita.</summary>
+    public string Answer { get; set; } = "";
+    public double Weight { get; set; } = 1;
+    public bool Active { get; set; } = true;
+    public string InactiveReason { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+    public string UpdatedBy { get; set; } = "";
+}
+
+public static class RhQuestionKind
+{
+    public const string MultipleChoice = "multiple_choice";
+    public const string Written = "written";
+}
+
+/// <summary>
+/// Persona de cliente SINTÉTICA do Agente RH, enviada pela Central de RH (onde é gerada, aprovada ou rejeitada).
+/// Fica à parte da base de conhecimento: a assistente das atendentes, a análise e o cliente simulado não leem esta
+/// tabela. Nunca é apagada. O id é o da Central de RH.
+/// </summary>
+public sealed class RhClientPersona
+{
+    public Guid Id { get; set; }
+    /// <summary>O código curto da persona na Central de RH (ex.: P-012).</summary>
+    public string Code { get; set; } = "";
+    public string Scenario { get; set; } = "";
+    /// <summary>O perfil (faixa etária, benefício, margem, produto…) em JSON, como objeto.</summary>
+    public string ProfileJson { get; set; } = "{}";
+    public string Temperament { get; set; } = "";
+    public string TypicalObjection { get; set; } = "";
+    public string Text { get; set; } = "";
+    /// <summary>1 a 3; nulo quando a Central de RH não informou.</summary>
+    public int? Difficulty { get; set; }
+    /// <summary><see cref="RhClientPersonaStatus"/>.</summary>
+    public string Status { get; set; } = RhClientPersonaStatus.Proposed;
+    /// <summary>Quem aprovou ou rejeitou, na Central de RH.</summary>
+    public string DecidedBy { get; set; } = "";
+    public DateTime? DecidedAt { get; set; }
+    public string DecisionReason { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public DateTime UpdatedAt { get; set; }
+    public string UpdatedBy { get; set; } = "";
+}
+
+public static class RhClientPersonaStatus
+{
+    public const string Proposed = "proposed";
+    public const string Approved = "approved";
+    public const string Rejected = "rejected";
+    public static readonly string[] All = [Proposed, Approved, Rejected];
+}
+
+/// <summary>
+/// Chave de API da Central de RH: vale só para as rotas <c>/api/v1/rh</c>. A chave em si aparece uma única vez,
+/// quando é criada; aqui fica só o resumo criptográfico dela.
+/// </summary>
+public sealed class RhApiKey
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+    public string KeyHash { get; set; } = "";
+    /// <summary>O começo da chave, para reconhecê-la na lista sem revelar o resto.</summary>
+    public string Prefix { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
+    public string CreatedBy { get; set; } = "";
+    public DateTime? RevokedAt { get; set; }
+    public DateTime? LastUsedAt { get; set; }
+}
+
+/// <summary>Um token de uso único emitido pelo cofre da Central de RH (ver <c>RhVault</c>). Só o resumo criptográfico fica guardado.</summary>
+public sealed class RhToken
+{
+    public Guid Id { get; set; }
+    public Guid KeyId { get; set; }
+    public string KeyName { get; set; } = "";
+    public string TokenHash { get; set; } = "";
+    public DateTime IssuedAt { get; set; }
+    public DateTime ExpiresAt { get; set; }
+    public string IssuedIp { get; set; } = "";
+    public DateTime? UsedAt { get; set; }
+    public string? UsedRoute { get; set; }
+    public string? UsedIp { get; set; }
+}
+
+/// <summary>
+/// Uma versão do manual de comportamento (o texto de <see cref="TextSetting.AssistantInstructions"/>): nasce cada vez
+/// que o texto é salvo diferente. É o critério de eficácia da Central de RH; cada persona aponta a versão que usou.
+/// </summary>
+public sealed class ManualVersion
+{
+    /// <summary>O número da versão.</summary>
+    public int Id { get; set; }
+    /// <summary>Quando passou a valer.</summary>
+    public DateTime At { get; set; }
+    public string Text { get; set; } = "";
+    /// <summary>O que mudou, nas palavras de quem salvou (pode vir vazio; a diferença entre versões é calculada).</summary>
+    public string Note { get; set; } = "";
+    public Guid? AdminId { get; set; }
+    /// <summary>Quem salvou o texto no painel, e com isso o aprovou. Vazio na versão que abriu o histórico.</summary>
+    public string ApprovedBy { get; set; } = "";
+}
+
+/// <summary>
+/// Histórico do perfil de atendimento: uma linha a cada análise, com o perfil como ficou naquele dia.
+/// O <see cref="AttendantInsight"/> guarda só o perfil atual; é por aqui que se consulta "como ela estava em tal período".
+/// </summary>
+public sealed class AttendantInsightSnapshot
+{
+    public long Id { get; set; }
+    public Guid DeviceId { get; set; }
+    /// <summary>Quando a análise que gerou este perfil terminou.</summary>
+    public DateTime At { get; set; }
+    public string ProfileJson { get; set; } = "";
+    public string Model { get; set; } = "";
+    /// <summary>Quanto material a atendente já tinha analisado até aqui (somas, como no perfil atual).</summary>
+    public int MessagesAnalyzed { get; set; }
+    public int WhatsAppAnalyzed { get; set; }
     public int CrmAnalyzed { get; set; }
 }
 
@@ -649,6 +880,8 @@ public static class UsageKind
     public const string Crm = "crm";
     public const string Analysis = "analise";
     public const string Other = "outro";
+    /// <summary>Pedidos da Central de RH (conferir resposta, reação de cliente, gerar personas).</summary>
+    public const string Rh = "rh";
 }
 
 /// <summary>

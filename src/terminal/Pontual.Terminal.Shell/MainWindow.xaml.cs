@@ -56,6 +56,8 @@ public partial class MainWindow : Window
     private CoreWebView2Environment? _environment;
     private string? _injectedScriptId;
     private TerminalConfig? _config;
+    /// <summary>Cofre de senhas do navegador interno ligado nesta máquina (chave por computador, Terminal dedicado).</summary>
+    private volatile bool _savePasswords;
     private HostPolicy _policy = HostPolicy.Empty;
     private bool _observationMode;
     private string _state = HeartbeatResponse.StateActive;
@@ -121,7 +123,11 @@ public partial class MainWindow : Window
             WindowState = WindowState.Maximized;
         }
 
-        _clock.Tick += (_, _) => UpdateClock();
+        _clock.Tick += (_, _) =>
+        {
+            UpdateClock();
+            RestIdleTabs();
+        };
         _toastTimer.Tick += (_, _) => HideToast();
         Loaded += OnLoaded;
         Deactivated += (_, _) => HideToast();
@@ -516,8 +522,8 @@ public partial class MainWindow : Window
         settings.AreDevToolsEnabled = false;
         settings.AreDefaultContextMenusEnabled = false;
         settings.AreBrowserAcceleratorKeysEnabled = false;
-        settings.IsPasswordAutosaveEnabled = false;
-        settings.IsGeneralAutofillEnabled = false;
+        settings.IsPasswordAutosaveEnabled = _savePasswords && !isHome;
+        settings.IsGeneralAutofillEnabled = _savePasswords && !isHome;
         settings.IsStatusBarEnabled = false;
         settings.AreHostObjectsAllowed = false;
         settings.IsSwipeNavigationEnabled = false;
@@ -879,6 +885,16 @@ public partial class MainWindow : Window
         ApplyAppsConfig(config);
         ApplyLightshot();
         ApplyStoreShell(config);
+        ApplyLightMode(config);
+        _savePasswords = config?.SavePasswords ?? false;
+        foreach (var tab in _tabs)
+        {
+            if (tab.View.CoreWebView2 is { } vaultCore)
+            {
+                vaultCore.Settings.IsPasswordAutosaveEnabled = _savePasswords;
+                vaultCore.Settings.IsGeneralAutofillEnabled = _savePasswords;
+            }
+        }
         if (!_local && config is not null && !string.IsNullOrWhiteSpace(config.AttendantName))
         {
             _attendantName = config.AttendantName;
@@ -1147,6 +1163,7 @@ public partial class MainWindow : Window
                 OnSiteNavigationStarting(tab, args);
             };
             core.NewWindowRequested += (_, args) => OnSiteNewWindow(tab, core, args);
+            WireSiteKeys(tab.View);
             await AllowNexusDownloadsAsync(tab);
             if (tab.IsClosed)
             {
@@ -1196,6 +1213,13 @@ public partial class MainWindow : Window
             default:
                 args.Cancel = true;
                 Record(DeviceEvent.Blocked, tab.Name, decision.Host);
+                if (tab.Float is not null)
+                {
+                    // Em janela solta não há onde pôr o aviso de tela cheia: a página fica onde estava e sai um aviso rápido.
+                    ShowToast($"Este site não é permitido: {decision.Host}. A tentativa foi registrada" + (_local ? "." : " e o TI foi avisado."));
+                    return;
+                }
+
                 tab.BlockedHost = decision.Host;
                 UpdateLayoutState();
                 return;
@@ -1269,6 +1293,14 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (tab.Float is { } floating)
+        {
+            // Em janela solta: ela vem para a frente (e reaparece, se estava minimizada).
+            floating.BringFront();
+            tab.View.Focus();
+            return;
+        }
+
         if (tab.Monitor != monitor)
         {
             HostOf(tab.Monitor).Children.Remove(tab.View);
@@ -1313,6 +1345,13 @@ public partial class MainWindow : Window
 
         tab.IsClosed = true;
         _tabs.Remove(tab);
+        if (tab.Float is { } floating)
+        {
+            tab.Float = null;
+            floating.Release();
+            floating.Close();
+        }
+
         HostOf(tab.Monitor).Children.Remove(tab.View);
         if (tab.Monitor is { } monitor && monitor.Active == tab)
         {
@@ -1379,6 +1418,11 @@ public partial class MainWindow : Window
             ShowTab(tab, monitor);
         };
         bar.TabCloseClick += CloseTab;
+        bar.TabFloatClick += tab =>
+        {
+            Front();
+            ToggleFloat(tab);
+        };
         bar.WindowClick += window => OtherWindows.BringToFront(window.Handle);
 
         // Pesquisar: só o que está liberado agora; com a tela de bloqueio (manutenção, erro) não lista nem abre nada.
@@ -1649,9 +1693,10 @@ public partial class MainWindow : Window
         // Cada aba aparece só se for a página atual do monitor em que está, e nunca junto com um aviso.
         foreach (var tab in _tabs)
         {
-            var current = tab.Monitor is { } host ? host.Active == tab : _active == tab;
+            var current = tab.Float is { } floating ? floating.IsShown : tab.Monitor is { } host ? host.Active == tab : _active == tab;
             tab.IsSelected = current;
             tab.View.Visibility = current && overlay is null && tab.BlockedHost is null ? Visibility.Visible : Visibility.Collapsed;
+            TrackRest(tab);
         }
 
         foreach (var monitor in _monitors)

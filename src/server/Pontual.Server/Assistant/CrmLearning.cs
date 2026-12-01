@@ -101,7 +101,7 @@ public static class CrmLearning
     }
 
     /// <summary>A atendente cujo nome na Central é o começo do nome no CRM; entre duas, a de nome mais completo.</summary>
-    private static Guid? OwnerOf(string sender, List<(Guid Id, string Name)> people)
+    internal static Guid? OwnerOf(string sender, List<(Guid Id, string Name)> people)
     {
         Guid? best = null;
         var length = 0;
