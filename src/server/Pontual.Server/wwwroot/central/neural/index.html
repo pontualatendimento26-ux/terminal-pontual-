@@ -27,6 +27,7 @@
     <div class="marca"><span class="orbe pequeno" aria-hidden="true"></span><span><b>Central Neural</b><small>IA Pontual</small></span></div>
     <nav id="nav">
       <button type="button" data-ir="mapa"><i data-ic="cerebro"></i><span>Cérebro Neural</span></button>
+      <button type="button" data-ir="conversa"><i data-ic="papo"></i><span>Conversar com a IA</span></button>
       <button type="button" data-ir="faltas"><i data-ic="relogio"></i><span>Mensagens de quem faltou</span><em class="alerta" id="n-faltas" hidden></em></button>
       <button type="button" data-ir="aprovar"><i data-ic="balao"></i><span>Mensagens para aprovar</span><em class="alerta" id="n-aprovar" hidden></em></button>
       <button type="button" data-ir="roteiros"><i data-ic="roteiro"></i><span>Roteiros</span><em id="n-roteiros"></em></button>
@@ -85,6 +86,7 @@
       <div class="dica-no" id="dica-no" hidden></div>
     </section>
 
+    <section class="vista vista-papo" data-vista="conversa" hidden><div class="conteudo papo-conteudo" id="v-conversa"></div></section>
     <section class="vista rolagem" data-vista="roteiros" hidden><div class="conteudo" id="v-roteiros"></div></section>
     <section class="vista rolagem" data-vista="documentos" hidden><div class="conteudo" id="v-documentos"></div></section>
     <section class="vista rolagem" data-vista="aprendizado" hidden><div class="conteudo" id="v-aprendizado"></div></section>
@@ -193,5 +195,6 @@
 <script src="/central/neural/faltas.js"></script>
 <script src="/central/neural/siape.js"></script>
 <script src="/central/neural/motivos.js"></script>
+<script src="/central/neural/conversa.js"></script>
 </body>
 </html>

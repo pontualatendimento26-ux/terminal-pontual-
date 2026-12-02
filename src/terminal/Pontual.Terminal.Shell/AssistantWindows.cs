@@ -15,6 +15,8 @@ namespace Pontual.Terminal.Shell;
 /// Botão flutuante da assistente. É uma janela própria (e não um desenho dentro da janela principal)
 /// porque um WebView2 sempre fica por cima do que o WPF desenha: só outra janela aparece sobre os sites.
 /// Pode ser arrastado; um clique sem arrastar abre ou fecha a conversa.
+/// Fica sempre por cima de tudo (pedido do dono, 02/12/2026: "a IA fique por cima de todas as telas"): também
+/// dos sites em janela solta e dos programas do Windows (Word, Excel...), para a atendente usar mais a assistente.
 /// </summary>
 internal sealed class AssistantBubble : Window
 {
@@ -32,6 +34,7 @@ internal sealed class AssistantBubble : Window
         Background = Brushes.Transparent;
         ShowInTaskbar = false;
         ShowActivated = false;
+        Topmost = true;
         Cursor = Cursors.Hand;
         ToolTip = "Assistente Pontual: tire dúvidas sobre os roteiros dos bancos";
         AutomationProperties.SetName(this, "Abrir a Assistente Pontual");
@@ -135,6 +138,8 @@ internal sealed class AssistantPanel : Window
             UseAeroCaptionButtons = false,
         });
         ShowInTaskbar = false;
+        // Como o botão, a conversa fica por cima de tudo enquanto estiver aberta.
+        Topmost = true;
         Background = Brushes.White;
         // A folga em volta do site deixa a borda para o WPF: sem ela, o site cobriria a borda e não daria para puxar.
         Content = new Border

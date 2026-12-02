@@ -474,3 +474,40 @@ dialog::backdrop { background: rgba(2, 4, 9, 0.72); backdrop-filter: blur(4px); 
   .eu { display: flex; justify-content: center; } .eu-texto, .trilho-fim .recolher-menu, .trilho-fim button span { display: none; }
   .trilho-fim button { justify-content: center; padding: 0; }
 }
+
+/* ============================================================ Conversar com a IA */
+.vista-papo { overflow: hidden; }
+.papo-conteudo { height: 100%; max-width: 980px; grid-template-rows: minmax(0, 1fr); }
+.papo { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; min-height: 0; overflow: hidden; }
+.papo-quem { display: flex; align-items: center; gap: 8px; color: var(--apagado); font-size: 12.5px; }
+.papo-quem .campo { width: auto; min-width: 210px; min-height: 32px; padding: 4px 10px; font-size: 13px; }
+.papo-aviso { margin: 0; padding: 9px 18px; border-bottom: 1px solid var(--linha); background: rgba(155, 140, 255, 0.08); color: #cfc8ff; font-size: 12.5px; }
+.papo-falas { display: flex; flex-direction: column; gap: 14px; padding: 20px 18px; overflow-y: auto; min-height: 0; }
+.papo-fala { max-width: 82%; padding: 10px 14px 11px; border-radius: 14px; font-size: 14px; line-height: 1.55; display: grid; gap: 4px; }
+.papo-fala.eu { align-self: flex-end; border-top-right-radius: 4px; background: rgba(47, 123, 255, 0.16); border: 1px solid rgba(91, 140, 255, 0.3); }
+.papo-fala.ia { align-self: flex-start; border-top-left-radius: 4px; background: rgba(79, 216, 255, 0.06); border: 1px solid rgba(79, 216, 255, 0.18); }
+.papo-fala.falhou { border-color: rgba(255, 180, 84, 0.5); }
+.papo-topo { display: flex; align-items: baseline; gap: 10px; }
+.papo-topo b { font-size: 11.5px; font-weight: 600; color: var(--ciano); }
+.papo-fala.eu .papo-topo b { color: #a9c3ff; }
+.papo-topo small { margin-left: auto; color: var(--apagado); font-size: 10.5px; }
+.papo-texto { color: var(--texto); overflow-wrap: anywhere; display: grid; gap: 8px; }
+.papo-texto.simples { white-space: pre-wrap; display: block; }
+.papo-texto p, .papo-texto ul, .papo-texto ol { margin: 0; }
+.papo-texto ul, .papo-texto ol { padding-left: 20px; display: grid; gap: 3px; }
+.papo-texto h4 { margin: 4px 0 0; font: 600 14px Sora, Inter, sans-serif; color: var(--texto); }
+.papo-pensando, .papo-status { color: var(--apagado); font-style: italic; }
+.papo-pensando::after { content: "…"; animation: piscar 1.2s ease-in-out infinite; }
+@keyframes piscar { 50% { opacity: 0.2; } }
+.papo-copiar { justify-self: start; margin-top: 4px; min-height: 26px; padding: 0 10px; font-size: 12px; opacity: 0.7; }
+.papo-fala:hover .papo-copiar, .papo-copiar:focus-visible { opacity: 1; }
+.papo-vazio { margin: auto; max-width: 560px; display: grid; gap: 10px; justify-items: center; text-align: center; color: var(--apagado); }
+.papo-vazio b { color: var(--texto); font: 600 17px Sora, Inter, sans-serif; }
+.papo-sugestoes { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
+.papo-sugestoes .btn { white-space: normal; text-align: left; min-height: 34px; padding: 6px 12px; line-height: 1.35; }
+.papo-rodape { display: grid; gap: 8px; padding: 14px 18px 16px; border-top: 1px solid var(--linha); }
+.papo-rodape .erro { margin: 0; }
+.papo-escrever { display: flex; gap: 10px; align-items: flex-end; }
+.papo-escrever textarea.campo { min-height: 44px; max-height: 220px; resize: none; }
+.papo-escrever .btn { min-height: 44px; }
+@media (max-width: 640px) { .papo-fala { max-width: 94%; } .papo-quem .campo { min-width: 0; } }

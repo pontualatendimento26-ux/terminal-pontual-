@@ -187,6 +187,41 @@ Só depois do piloto. `POST /rh/persona/recalibrate`:
   `ancora_errada` repetido não muda peso: vai em `anchorsToReview` para uma
   pessoa reescrever.
 
+## 7a. Leitura do currículo (pedido do Erick, 02/12/2026)
+
+`POST /rh/curriculos/ler`, `multipart/form-data` com o arquivo no campo `file`
+(com a chave `rhk_`/token `rht_` e o cabeçalho `X-Pontual`, como as outras rotas).
+Gasta saldo de IA e entra no mesmo teto por minuto das outras rotas de IA.
+
+- Formatos: **PDF, DOCX, TXT, JPG, PNG**. Até **10 MB**. PDF escaneado e
+  imagem são lidos pelo OCR do Pontual Tools no PC da Central; se ele estiver
+  fora do ar, a resposta é `503` (tente de novo depois).
+- **Não grava nada e não guarda o arquivo** (decisão do dono: grava tudo do
+  currículo menos a foto, e o arquivo original traz a foto). Quem grava em
+  `rh.curriculos` é a Central de RH, com o `rh_app` (INSERT liberado em
+  02/12/2026 no `002_permissoes.sql`).
+
+Resposta `200`:
+
+```json
+{ "contract": "rh-analise/1",
+  "nome": "…", "idade": 28, "formacao": "Ensino médio completo",
+  "telefone": "31999990000", "cidade": "Contagem - MG",
+  "texto": "tudo o que estava escrito no currículo",
+  "arquivo": { "nome": "curriculo.pdf", "tipo": "pdf", "ocr_usado": false, "aviso": "" },
+  "modelo_ia": "…" }
+```
+
+- Campo que o currículo não traz volta vazio (`""`); `idade` volta `null`. A
+  idade só vale de 14 a 100 e vem da idade escrita ou da data de nascimento,
+  nunca estimada. Telefone: só dígitos, com DDD (10 ou 11), sem o 55.
+- `tipo` é `pdf`, `docx`, `txt` ou `imagem` (o mesmo de `rh.curriculos.arquivo_tipo`);
+  `ocr_usado` só é `true` para imagem; `aviso` é a nota do OCR.
+- Para gravar: `arquivo_nome`, `arquivo_tipo`, `ocr_usado`, `aviso_leitura`,
+  `texto`, `modelo_ia` vêm direto da resposta; os cinco dados vão em `perfil`.
+- Erros: `400` sem arquivo, vazio, formato não aceito ou arquivo corrompido;
+  `413` acima de 10 MB; `503` OCR fora do ar; `502`/`504` IA falhou ou demorou.
+
 ## 8. O que ainda depende de decisão
 
 1. Confirmar a lista de etapas que contam como "fechou" (seção 3).

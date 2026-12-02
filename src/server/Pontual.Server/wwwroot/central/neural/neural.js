@@ -29,6 +29,7 @@ const IC = {
   mira: '<circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>',
   balao: '<path d="M4 5h16v11H9l-5 4V5Z"/><path d="m9 10.5 2 2 4-4"/>',
   relogio: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  papo: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/>',
   raio: '<path d="M13 3 5 13h6l-1 8 8-10h-6l1-8Z"/>', abrir: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
 };
 function ic(nome, tam = 18) {
@@ -92,6 +93,7 @@ const ESTADOS = { active: 'Ativo', disabled: 'Desativado', pending: 'Aguardando 
 const estadoDe = (i) => (i.enabled ? 'active' : i.fileStatus === 'no_text' ? 'pending' : 'disabled');
 const VISTAS = {
   mapa: ['Cérebro Neural', 'Tudo o que alimenta a IA da Pontual e como se conecta.'],
+  conversa: ['Conversar com a IA', 'Pergunte à IA Pontual o que ela sabe e veja como ela responde às atendentes.'],
   roteiros: ['Roteiros', 'Os roteiros de cada banco e convênio, com o ranking do que mais vende: é isso que a IA responde quando perguntam qual é o melhor roteiro.'],
   documentos: ['Documentos', 'PDF, DOCX, TXT e planilhas (XLSX, CSV): o texto é extraído e entra na base.'],
   aprendizado: ['Aprendizado das atendentes', 'O que as conversas ensinam. Nada vira fonte oficial sem a sua aprovação.'],
@@ -225,6 +227,7 @@ function desenhar() {
   else if (E.vista === 'nexus') desenharNexus();
   else if (E.vista === 'siape') desenharSiape();
   else if (E.vista === 'visao') desenharVisao();
+  else if (E.vista === 'conversa') desenharConversa();
 }
 
 // ==================================================================== mapa
@@ -248,11 +251,22 @@ function grafo() {
     if (tipo === 'document' && d.rh) {
       nos.push({ id: 'rh', pai: 'ia', tipo: 'agente', ramo: 'agente', rotulo: 'Agente RH' });
       nos.push({ id: 'a:ideal', pai: 'rh', tipo: 'rh', ramo: 'agente', rotulo: 'Atendente ideal', estado: d.ideal?.generated ? 'active' : 'pending' });
-      // As personas de cliente da Central de RH pendem da atendente ideal, em grupos pela situação.
+      // A persona por competências (a régua das candidatas): um ramo sempre visível, com uma ponta por versão.
+      const versoes = d.rhPersonaVersions || [];
+      nos.push({ id: 'a:persona', pai: 'rh', tipo: 'rh', ramo: 'agente', rotulo: 'Persona por competências',
+        estado: versoes.some((v) => v.active) ? 'active' : versoes.length ? 'pending' : 'disabled' });
+      for (const v of versoes) {
+        nos.push({ id: `pv:${v.number}`, pai: 'a:persona', tipo: 'rh', ramo: 'agente',
+          rotulo: `Versão ${v.number}${v.active ? ' · vigente' : v.status === 'building' ? ' · em construção' : v.status === 'failed' ? ' · falhou' : ''}`,
+          estado: v.active ? 'active' : v.status === 'failed' ? 'disabled' : 'pending', novo: recente(v.createdAt) });
+      }
+      // As personas de cliente (simulação da fase 3): um ramo sempre visível, em grupos pela situação.
       const personas = d.rhPersonas || [];
+      nos.push({ id: 'a:clientes', pai: 'rh', tipo: 'rh', ramo: 'agente', rotulo: `Personas de cliente (${mil(personas.length)})`,
+        estado: personas.some((p) => p.status === 'approved') ? 'active' : personas.length ? 'pending' : 'disabled' });
       for (const [st, rotulo] of Object.entries(PERSONA_GRUPOS)) {
         const n = personas.filter((p) => p.status === st).length;
-        if (n) nos.push({ id: `g:persona:${st}`, pai: 'a:ideal', tipo: 'grupo', ramo: 'agente', rotulo, n });
+        if (n) nos.push({ id: `g:persona:${st}`, pai: 'a:clientes', tipo: 'grupo', ramo: 'agente', rotulo, n });
       }
       for (const p of personas) {
         nos.push({ id: `p:${p.id}`, pai: `g:persona:${p.status}`, tipo: 'persona', ramo: 'agente', rotulo: `${p.code}${p.temperament ? ` · ${p.temperament}` : ''}`,
@@ -337,6 +351,9 @@ function dicaDoNo(no, x, y) {
   else if (no.tipo === 'ramo' || no.tipo === 'grupo') linhas.push(`${plural(no.n ?? no.filhos.length, 'item', 'itens')}. Clique para ${E.mapa.recolhidos.has(no.id) ? 'abrir' : 'fechar'}.`);
   else if (no.tipo === 'agente') linhas.push('Agente ligado à Central Neural por API', 'Só o superadministrador vê. Clique para abrir.');
   else if (no.id === 'a:ideal') linhas.push('Os pontos fortes de todas as atendentes num perfil só', no.estado === 'active' ? 'Perfil montado pela IA' : 'Ainda não montado');
+  else if (no.id === 'a:persona') linhas.push('A régua das candidatas: competências que aparecem nos atendimentos que fecharam', no.estado === 'active' ? 'Tem versão vigente' : no.estado === 'pending' ? 'Nenhuma versão vigente ainda' : 'Nenhuma versão ainda. Clique para recalcular');
+  else if (no.id === 'a:clientes') linhas.push('Clientes fictícios para a simulação da fase 3', no.estado === 'active' ? 'Há personas aprovadas' : no.estado === 'pending' ? 'Esperando a operação aprovar' : 'Nenhuma ainda. Clique para gerar');
+  else if (no.id.startsWith('pv:')) linhas.push('Versão da persona por competências', no.estado === 'active' ? 'Vigente: é a que dá as notas' : no.estado === 'disabled' ? 'Falhou' : 'Não vigente. Clique para ver');
   else if (no.tipo === 'persona') linhas.push('Persona de cliente sintética (Central de RH)', no.estado === 'active' ? 'Aprovada' : no.estado === 'pending' ? 'Proposta, esperando decisão' : 'Rejeitada');
   else if (no.tipo === 'attendant') linhas.push('Atendente', no.estado === 'active' ? 'Perfil montado pela IA' : no.estado === 'pending' ? 'Tem conversas ainda sem análise' : 'Ainda sem conversas para analisar');
   else if (no.tipo === 'suggestion') linhas.push('Sugestão pendente de aprovação');
@@ -357,6 +374,8 @@ function aoSelecionarNo(no) {
   else if (no.tipo === 'ramo' || no.tipo === 'grupo') gavetaRamo(no);
   else if (no.tipo === 'agente') gavetaAgenteRh();
   else if (no.id === 'a:ideal') gavetaIdeal();
+  else if (no.id === 'a:persona' || no.id === 'a:clientes') gavetaAgenteRh();
+  else if (no.id.startsWith('pv:')) abrirVersaoPersona(Number(no.id.slice(3)));
   else if (no.tipo === 'persona') gavetaPersona(no.id.slice(2));
   else if (no.tipo === 'attendant') gavetaAtendente(no.id.slice(2));
   else if (no.tipo === 'suggestion') gavetaSugestao(no.id.slice(2));
@@ -793,7 +812,7 @@ async function gavetaAgenteRh() {
     el('p', { className: 'nota', textContent: 'As questões têm gabarito e por isso ficam separadas da base de conhecimento: a assistente das atendentes, o cliente simulado e a análise não leem este banco.' }));
   const lp = E.d.rhPersonas || [];
   const personas = secao(`Personas de cliente (${mil(lp.length)})`,
-    el('p', { className: 'frase', textContent: 'Enviadas pela Central de RH, onde são geradas, aprovadas ou rejeitadas. No mapa, pendem da atendente ideal. Aqui é só leitura.' }),
+    el('p', { className: 'frase', textContent: 'Clientes fictícios para a simulação da fase 3. A IA gera aqui; a operação aprova ou rejeita na Central de RH. No mapa, pendem do Agente RH.' }),
     lp.length ? el('div', { className: 'lista-simples' }, ...lp.map((p) => {
       const l = el('div', { title: 'Abrir a persona' }, el('i', { className: 'ponto', style: `--c:${MAPA_CORES.agente}` }),
         el('span', { className: 'nome', textContent: `${p.code}${p.temperament ? ` · ${p.temperament}` : ''}` }),
@@ -809,8 +828,10 @@ async function gavetaAgenteRh() {
   gerar.title = 'A IA cria perfis fictícios de cliente (15 fáceis, 20 médias, 15 difíceis). Nascem propostas: a operação aprova na Central de RH. Gasta saldo da IA (cerca de 6 chamadas).';
   gerar.onclick = async () => {
     if (!(await confirmar({ titulo: `Gerar ${faltam} personas de cliente?`, texto: 'A IA cria perfis FICTÍCIOS de cliente para a simulação, a partir dos assuntos dos atendimentos e dos títulos da base (nunca de um cliente real). Todas nascem propostas e só entram em sorteio depois que a operação aprovar na Central de RH. Leva alguns minutos e gasta saldo da IA.', botao: 'Gerar' }))) return;
-    if (await agir(gerar, () => api('POST', '/rh/personas/seed'), 'Geração começou. Acompanhe nesta gaveta.')) gavetaAgenteRh();
+    if (await agir(gerar, () => api('POST', '/rh/personas/seed'), 'Geração começou. Acompanhe nesta gaveta.')) atualizarRh();
   };
+  // Enquanto o recálculo ou a geração rodam, a gaveta e o mapa se atualizam sozinhos a cada 10 segundos.
+  if (jobs && (jobs.build.running || jobs.seed.running)) setTimeout(() => { if (E.gaveta === 'rh') atualizarRh(); }, 10000);
   const geracao = jobs && (jobs.seed.running || jobs.seed.error) ? el('p', { className: jobs.seed.error ? 'erro' : 'nota', textContent: jobs.seed.error ? `A última geração falhou: ${jobs.seed.error}` : jobs.seed.progress }) : null;
   const ver = botao('Abrir a atendente ideal', 'abrir', 'btn mini'); ver.onclick = () => verNoMapa('a:ideal');
   const caso = botao('Ver um caso anônimo', 'abrir'); caso.disabled = !r || !r.cases; caso.title = 'Abre o atendimento mais recente como o agente o recebe: sem nome, CPF, telefone nem contrato.';
@@ -874,9 +895,22 @@ function textoPersona(x) {
   }
   return linhas.join('\n');
 }
+// Relê a Central (o mapa ganha as versões e personas novas) e reabre a gaveta do Agente RH.
+async function atualizarRh() {
+  try { await carregar(); } catch { /* o mapa fica como estava */ }
+  if (E.gaveta === 'rh') gavetaAgenteRh();
+}
+// Abre uma versão inteira da persona (da gaveta do Agente RH ou de uma ponta do mapa).
+async function abrirVersaoPersona(numero) {
+  let full = null;
+  try { full = await api('GET', `/rh/persona/versions/${numero}`); } catch (e) { recado(e.message, true); return; }
+  $('texto-titulo').textContent = `Persona · versão ${full.number}${full.active ? ' (vigente)' : ''}`;
+  $('texto-sub').textContent = full.error || `Pedida por ${full.createdBy}. Manual versão ${full.manualVersion ?? '—'}.${full.activatedBy ? ` Vigente por decisão de ${full.activatedBy}.` : ''}`;
+  $('texto-corpo').textContent = textoPersona(full); $('dlg-texto').showModal();
+}
 function secaoPersonaRh(pv, jobs) {
   if (!pv || !jobs) return secao('Persona por competências', el('p', { className: 'erro', textContent: 'As versões da persona não puderam ser lidas agora.' }));
-  const reabrir = () => gavetaAgenteRh();
+  const reabrir = () => atualizarRh();
   const recalcular = botao('Recalcular a persona', 'cerebro', 'btn mini');
   recalcular.hidden = jobs.build.running;
   recalcular.title = 'Lê o manual de comportamento e os atendimentos dos últimos 30 dias que fecharam e que se perderam. Gasta saldo da IA (cerca de 15 chamadas).';
@@ -890,13 +924,7 @@ function secaoPersonaRh(pv, jobs) {
       el('span', { className: 'nome', textContent: `Versão ${x.number} · ${x.origin === 'recalibration' ? `recalibrada da ${x.previous}` : `${x.from} a ${x.to}`} · ${plural(x.competences, 'competência', 'competências')}` }),
       selo(`${classe} liso`, nome));
     l.style.cursor = 'pointer';
-    l.onclick = async () => {
-      let full = null;
-      try { full = await api('GET', `/rh/persona/versions/${x.number}`); } catch (e) { recado(e.message, true); return; }
-      $('texto-titulo').textContent = `Persona · versão ${full.number}${full.active ? ' (vigente)' : ''}`;
-      $('texto-sub').textContent = full.error || `Pedida por ${full.createdBy}. Manual versão ${full.manualVersion ?? '—'}.${full.activatedBy ? ` Vigente por decisão de ${full.activatedBy}.` : ''}`;
-      $('texto-corpo').textContent = textoPersona(full); $('dlg-texto').showModal();
-    };
+    l.onclick = () => abrirVersaoPersona(x.number);
     if (x.status === 'ready' && !x.active && x.competences > 0) {
       const valer = botao('Tornar vigente', 'mira', 'btn mini');
       valer.onclick = async (ev) => {

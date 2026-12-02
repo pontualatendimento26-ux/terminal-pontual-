@@ -132,6 +132,10 @@ builder.Services.AddRateLimiter(options =>
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 300, Window = TimeSpan.FromMinutes(1) }));
 
     // Cada pergunta à assistente custa uma chamada paga à IA: o teto por máquina é bem mais baixo.
+    // Conversa da Central Neural com a IA: cada mensagem é uma chamada paga; teto por computador do painel.
+    options.AddPolicy(NeuralChatEndpoints.RateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
+        "neural-chat:" + (context.Connection.RemoteIpAddress?.ToString() ?? "?"),
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromMinutes(1) }));
     options.AddPolicy(AssistantEndpoints.RateLimit, context => RateLimitPartition.GetFixedWindowLimiter(
         "assistant:" + Secrets.Sha256(context.Request.Headers.Authorization.ToString()),
         _ => new FixedWindowRateLimiterOptions { PermitLimit = 15, Window = TimeSpan.FromMinutes(1) }));
@@ -311,6 +315,7 @@ RecordingEndpoints.Map(api);
 SharedPhoneEndpoints.Map(api);
 AssistantEndpoints.Map(api);
 NeuralEndpoints.Map(api);
+NeuralChatEndpoints.Map(api);
 RhEndpoints.Map(api);
 CoverageEndpoints.Map(api);
 CrmEndpoints.Map(api);

@@ -13,6 +13,7 @@ namespace Pontual.Terminal.Shell;
 /// Windows): o Terminal faz o trabalho deles.
 /// <list type="bullet">
 /// <item>PrtSc: copia a tela inteira (Alt+PrtSc: só a janela da frente) para a área de transferência; cola com Ctrl+V.</item>
+/// <item>Win+Shift+S: recorte de uma área da tela, em qualquer monitor (<see cref="ScreenSnip"/>).</item>
 /// <item>Win+V: histórico da área de transferência (os últimos itens copiados nesta sessão, só na memória; nada vai para o disco).</item>
 /// </list>
 /// O mesmo gancho de teclado segura as teclas Windows e Ctrl+Esc quando o Explorer escondido está ligado (<see cref="BlockStartKeys"/>).
@@ -25,6 +26,7 @@ public partial class MainWindow
     private bool _blockStartKeys;
     private bool _winDown;
     private bool _swallowV;
+    private bool _swallowS;
     private bool _swallowSnapshot;
     private bool _ignoreNextClipboard;
     private readonly List<ClipboardItem> _clipboardHistory = [];
@@ -100,6 +102,27 @@ public partial class MainWindow
                     return new IntPtr(1);
                 }
             }
+            else if (key == NativeMethods.VkS && (_swallowS || (_winDown && (NativeMethods.GetAsyncKeyState(NativeMethods.VkShift) & 0x8000) != 0)))
+            {
+                // Win+Shift+S: recorte da tela (ScreenSnip.cs); o "S" não chega à janela da frente.
+                if (down && !_swallowS)
+                {
+                    Dispatcher.BeginInvoke(StartSnip);
+                }
+
+                _swallowS = down;
+                return new IntPtr(1);
+            }
+            else if (key == NativeMethods.VkEscape && ScreenSnip.IsOpen)
+            {
+                // Esc cancela o recorte mesmo se outra janela tiver roubado o foco.
+                if (down)
+                {
+                    Dispatcher.BeginInvoke(ScreenSnip.Cancel);
+                }
+
+                return new IntPtr(1);
+            }
             else if (key == NativeMethods.VkV && (_winDown || _swallowV))
             {
                 // Win+V: o Terminal mostra o histórico; o "v" não chega à janela da frente.
@@ -155,6 +178,31 @@ public partial class MainWindow
         {
             Log.Error("PrtSc", ex);
             ShowToast("Não deu para copiar a tela. Tente de novo.");
+        }
+    }
+
+    // ------------------------------------------------------------------ Win+Shift+S
+
+    private void StartSnip()
+    {
+        try
+        {
+            ScreenSnip.Start(image =>
+            {
+                if (!TrySetClipboard(() => Clipboard.SetImage(image)))
+                {
+                    ShowToast("Não deu para copiar o recorte. Tente de novo.");
+                    return;
+                }
+
+                ShowToast("Recorte copiado. Cole com Ctrl+V.");
+            });
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Win+Shift+S", ex);
+            ScreenSnip.Cancel();
+            ShowToast("Não deu para abrir o recorte. Tente de novo.");
         }
     }
 
@@ -442,6 +490,8 @@ internal static partial class NativeMethods
     public const int VkV = 0x56;
     public const int VkSnapshot = 0x2C;
     public const int VkMenu = 0x12;
+    public const int VkS = 0x53;
+    public const int VkShift = 0x10;
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

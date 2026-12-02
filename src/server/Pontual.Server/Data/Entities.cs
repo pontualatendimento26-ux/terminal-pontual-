@@ -937,6 +937,8 @@ public static class UsageKind
 {
     public const string Question = "pergunta";
     public const string Test = "teste";
+    /// <summary>Conversa da administração com a IA, na Central Neural.</summary>
+    public const string Central = "central";
     public const string Coverage = "cobertura";
     public const string Crm = "crm";
     public const string Analysis = "analise";

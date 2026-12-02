@@ -130,7 +130,8 @@ class MapaNeural {
       if (fs.every((f) => this.ehFolha(f))) {
         // Pontas em coluna, uma embaixo da outra, do lado de fora do nó (o nome de cada uma sai para fora e
         // não cai em cima de outra). Coluna levemente arqueada; com muitas pontas, mais colunas lado a lado.
-        const passo = fs.some((f) => f.tipo === 'attendant' || f.tipo === 'rh') ? 44 : 40, porColuna = 16, entreColunas = 360;
+        // As pontas do Agente RH (nome sempre escrito, e o mapa costuma estar afastado) ficam mais espaçadas.
+        const passo = fs.some((f) => f.tipo === 'rh') ? 72 : fs.some((f) => f.tipo === 'attendant') ? 44 : 40, porColuna = 16, entreColunas = 360;
         const colunas = Math.ceil(fs.length / porColuna), cada = Math.ceil(fs.length / colunas);
         let alto = 0;
         for (let c = 0; c < colunas; c++) {

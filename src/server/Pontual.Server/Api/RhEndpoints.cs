@@ -58,6 +58,9 @@ public static partial class RhEndpoints
 
         // Persona por competências, avaliadores, personas de cliente e recalibração (P6 a P12).
         MapPersona(api);
+
+        // Leitura de currículo pela IA: devolve os dados, não grava (quem grava é a Central de RH).
+        MapResume(api);
     }
 
     public const string AiRateLimit = "rh-ai";

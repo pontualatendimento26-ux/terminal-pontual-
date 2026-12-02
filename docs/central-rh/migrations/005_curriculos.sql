@@ -4,8 +4,9 @@
 -- Depois, rodar de novo o 002_permissoes.sql (é ele que dá as permissões desta tabela).
 -- Pode rodar mais de uma vez.
 --
--- Fluxo: o RH sobe o currículo na Central de RH; o Agente RH (Central Neural) lê o arquivo pelo pontual-tools
--- (POST /api/document/read), monta o perfil e grava aqui.
+-- Fluxo (revisto em 02/12/2026): o RH sobe o currículo na Central de RH, que manda o arquivo para a Central Neural
+-- (POST /api/v1/rh/curriculos/ler). A Central Neural tira o texto, a IA copia os dados de cadastro e tudo volta na
+-- resposta; quem grava aqui é a Central de RH (rh_app). O arquivo original não é guardado em lugar nenhum.
 --
 -- EXCEÇÃO ESCRITA ÀS TRAVAS P3/P4 (decisão do dono em 01/12/2026): esta tabela guarda O QUE ESTÁ NO CURRÍCULO,
 -- inclusive dado pessoal que a candidata escreveu (idade, contato, endereço...). Só a FOTO não é guardada:

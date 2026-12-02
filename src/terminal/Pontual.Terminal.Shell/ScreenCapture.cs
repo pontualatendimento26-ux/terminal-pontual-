@@ -89,19 +89,66 @@ internal static class ScreenCapture
     /// <summary>A tela inteira (PrtSc) ou só a janela indicada (Alt+PrtSc), para a área de transferência.</summary>
     public static BitmapSource Image(IntPtr window)
     {
-        if (window != IntPtr.Zero && GetWindowRect(window, out var r) && r.Right > r.Left && r.Bottom > r.Top)
+        return Physical(() =>
         {
-            return Capture(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
-        }
+            if (window != IntPtr.Zero && GetWindowRect(window, out var r) && r.Right > r.Left && r.Bottom > r.Top)
+            {
+                return Capture(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+            }
 
-        return Capture();
+            return Capture();
+        });
     }
 
-    private static BitmapSource Capture() => Capture(
-        GetSystemMetrics(SmXVirtualScreen),
-        GetSystemMetrics(SmYVirtualScreen),
-        GetSystemMetrics(SmCxVirtualScreen),
-        GetSystemMetrics(SmCyVirtualScreen));
+    private static BitmapSource Capture() => Desktop().Image;
+
+    /// <summary>Todos os monitores em pixels reais e onde fica a tela inteira (para o recorte, <see cref="ScreenSnip"/>).</summary>
+    public static (BitmapSource Image, NativeMethods.Rect Bounds) Desktop() => Physical(() =>
+    {
+        var bounds = new NativeMethods.Rect
+        {
+            Left = GetSystemMetrics(SmXVirtualScreen),
+            Top = GetSystemMetrics(SmYVirtualScreen),
+        };
+        bounds.Right = bounds.Left + GetSystemMetrics(SmCxVirtualScreen);
+        bounds.Bottom = bounds.Top + GetSystemMetrics(SmCyVirtualScreen);
+        return (Capture(bounds.Left, bounds.Top, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top), bounds);
+    });
+
+    /// <summary>
+    /// Roda <paramref name="action"/> enxergando pixels reais em todos os monitores. Sem isso, com um monitor a 100% e outro
+    /// a 125%, o Windows "encolhe" as medidas de um deles e a foto sai cortada ou fora do lugar.
+    /// </summary>
+    public static T Physical<T>(Func<T> action)
+    {
+        IntPtr previous;
+        try
+        {
+            previous = SetThreadDpiAwarenessContext(PerMonitorAwareV2);
+        }
+        catch (EntryPointNotFoundException)
+        {
+            // Windows 10 antigo: segue com as medidas de sempre.
+            return action();
+        }
+
+        try
+        {
+            return action();
+        }
+        finally
+        {
+            if (previous != IntPtr.Zero)
+            {
+                SetThreadDpiAwarenessContext(previous);
+            }
+        }
+    }
+
+    private static readonly IntPtr PerMonitorAwareV2 = new(-4);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
 
     private static BitmapSource Capture(int x, int y, int width, int height)
     {
