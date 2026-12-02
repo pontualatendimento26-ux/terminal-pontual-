@@ -30,6 +30,12 @@ const IC = {
   video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
   moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  apps: '<rect x="5" y="2" width="14" height="20" rx="2.5"/><path d="M11 18h2"/>',
+  sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="M19 16v4M17 18h4"/>',
+  key: '<circle cx="7.5" cy="15.5" r="4"/><path d="m10.5 12.5 9-9M16 7l3 3M14 9l2 2"/>',
+  recolher: '<path d="m11 17-5-5 5-5M18 17l-5-5 5-5"/>',
+  qr: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
 };
 function ic(nome, tam = 18) {
@@ -437,7 +443,7 @@ async function entrar(eu) {
   $('eu-avatar').textContent = iniciais(eu.name); $('eu-avatar').style.background = cor(eu.name);
   $('eu-nome').textContent = primeiro(eu.name) || eu.email;
   $('eu-funcao').textContent = eu.role === 'superadmin' ? 'Superadmin' : FUNCOES[eu.role] || texto(eu.role);
-  $('eu').setAttribute('aria-label', `${texto(eu.name)}, ${FUNCOES[eu.role] || texto(eu.role)}. Abrir o menu da conta`);
+  $('eu').title = `${texto(eu.name)}, ${FUNCOES[eu.role] || texto(eu.role)}`;
   for (const b of document.querySelectorAll('.menu [data-secao]')) b.hidden = !pode(FONTES[SECOES[b.dataset.secao]][1]);
   $('sino').hidden = !pode('devices.read');
   $('ir-admins').hidden = !pode('admins.manage');
@@ -590,7 +596,8 @@ $('sino').onclick = () => irSecao('notificacoes');
 function desenharBotoesTema() {
   const escuro = Tema.atual() === 'escuro';
   for (const b of [$('tema'), $('tema-entrada')]) {
-    b.replaceChildren(ic(escuro ? 'sun' : 'moon', 20));
+    b.replaceChildren(ic(escuro ? 'sun' : 'moon', b.id === 'tema' ? 18 : 20));
+    if (b.id === 'tema') b.append(el('span', { className: 'rot' }, escuro ? 'Modo claro' : 'Modo escuro'));
     b.setAttribute('aria-label', escuro ? 'Ativar o modo claro' : 'Ativar o modo escuro');
     b.title = escuro ? 'Modo claro' : 'Modo escuro';
   }
@@ -600,20 +607,27 @@ desenharBotoesTema();
 for (const b of document.querySelectorAll('[data-visao]')) b.onclick = () => { S.visao = b.dataset.visao; desenharVisao(); };
 for (const b of document.querySelectorAll('[data-aparelho]')) b.onclick = () => { S.aparelho = b.dataset.aparelho; desenharVisao(); };
 
-function fecharMenuEu() { $('menu-eu').hidden = true; $('eu').setAttribute('aria-expanded', 'false'); }
-$('eu').onclick = () => {
-  const abrir = $('menu-eu').hidden;
-  $('menu-eu').hidden = !abrir; $('eu').setAttribute('aria-expanded', String(abrir));
-  if (abrir) { const primeiroItem = $('menu-eu').querySelector('button:not([hidden])'); if (primeiroItem) primeiroItem.focus(); }
+function fecharMenuEu() { $('menu-eu').hidden = true; }
+$('sair').onclick = () => sair();
+
+// Menu lateral recolhido (só os ícones): a escolha fica gravada neste navegador.
+function aplicarRecolhido(sim) {
+  $('app-ad').classList.toggle('recolhido', sim);
+  $('recolher').setAttribute('aria-pressed', String(sim));
+  const r = $('recolher').querySelector('.rot'); if (r) r.textContent = sim ? 'Abrir menu' : 'Recolher menu';
+  $('recolher').title = sim ? 'Abrir menu' : 'Recolher menu';
+}
+try { aplicarRecolhido(localStorage.getItem('pontual.central.recolhido') === '1'); } catch (e) { aplicarRecolhido(false); }
+$('recolher').onclick = () => {
+  const sim = !$('app-ad').classList.contains('recolhido');
+  aplicarRecolhido(sim);
+  try { localStorage.setItem('pontual.central.recolhido', sim ? '1' : '0'); } catch (e) { /* vale até recarregar */ }
 };
-$('ir-admins').onclick = () => { fecharMenuEu(); irSecao('admins'); };
-$('sair').onclick = () => { fecharMenuEu(); sair(); };
 document.addEventListener('click', (e) => { if (!$('menu-eu').hidden && !e.target.closest('.eu-caixa')) fecharMenuEu(); });
 
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (document.querySelector('dialog[open]')) return;   // o próprio diálogo fecha com Esc
-  if (!$('menu-eu').hidden) { fecharMenuEu(); $('eu').focus(); return; }
   if (S.sel) fecharGaveta();
 });
 for (const d of document.querySelectorAll('dialog')) {

@@ -32,3 +32,6 @@ src/android/terminal/build/
 
 # Conversas reais das atendentes (dados de clientes): nunca vão para o git
 conversas/
+
+# Rascunhos e testes da Central Neural (ficam só no disco F:, nunca no git)
+.rascunho-central-neural/

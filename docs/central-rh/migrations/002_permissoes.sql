@@ -42,4 +42,12 @@ END $$;
 
 -- ---- rh_avaliador: motor de persona e avaliadores do Paulo ----
 GRANT INSERT, UPDATE ON rh.persona_versoes, rh.persona_competencias TO rh_avaliador;
+-- Currículos (005): quem grava é o Agente RH da Central Neural, com esta credencial. O rh_app só lê.
+-- Sem UPDATE: currículo novo é linha nova.
+DO $$
+BEGIN
+  IF to_regclass('rh.curriculos') IS NOT NULL THEN
+    GRANT INSERT ON rh.curriculos TO rh_avaliador;
+  END IF;
+END $$;
 GRANT INSERT ON rh.personas_cliente, rh.avaliacoes, rh.auditoria TO rh_avaliador;

@@ -45,11 +45,15 @@ public sealed record AssistantJsonRequest(
     string Input,
     Dictionary<string, JsonElement> Schema,
     IReadOnlyList<string>? CachedInstructions = null,
-    AssistantUsageTag? Usage = null)
+    AssistantUsageTag? Usage = null,
+    IReadOnlyList<AssistantImage>? Images = null)
 {
     /// <summary>Todas as instruções na ordem em que a IA lê.</summary>
     public string AllInstructions => string.Join("\n\n", [.. CachedInstructions ?? [], Instructions]).Trim();
 }
+
+/// <summary>Uma imagem que vai junto do pedido (foto que o cliente mandou). <see cref="MediaType"/>: image/jpeg, png, gif ou webp.</summary>
+public sealed record AssistantImage(byte[] Data, string MediaType);
 
 /// <summary>Falha prevista ao falar com a IA; a mensagem já está pronta para aparecer na tela.</summary>
 public sealed class AssistantFailure(string message, Exception? inner = null) : Exception(message, inner);
@@ -103,7 +107,7 @@ public sealed class ClaudeAssistantModel(ILogger<ClaudeAssistantModel> logger, A
             MaxTokens = 16000,
             OutputConfig = new OutputConfig { Format = new JsonOutputFormat { Schema = request.Schema } },
             System = JsonSystemOf(request),
-            Messages = [new UserMessageParam { Content = request.Input }],
+            Messages = [JsonInputOf(request)],
         };
 
         var response = await ClientFor(request.ApiKey).Messages.Create(parameters, cancellationToken: ct);
@@ -150,6 +154,31 @@ public sealed class ClaudeAssistantModel(ILogger<ClaudeAssistantModel> logger, A
                 await usageLog.RecordAsync(tag ?? new AssistantUsageTag(UsageKind.Other), model, meter);
             }
         }
+    }
+
+    /// <summary>O texto do pedido; com imagens, elas vêm antes do texto, na ordem em que chegaram.</summary>
+    private static UserMessageParam JsonInputOf(AssistantJsonRequest request)
+    {
+        if (request.Images is not { Count: > 0 } images)
+        {
+            return new UserMessageParam { Content = request.Input };
+        }
+
+        var blocks = new List<ContentBlockParam>();
+        foreach (var image in images)
+        {
+            var type = image.MediaType switch
+            {
+                "image/png" => MediaType.ImagePng,
+                "image/gif" => MediaType.ImageGif,
+                "image/webp" => MediaType.ImageWebP,
+                _ => MediaType.ImageJpeg,
+            };
+            blocks.Add(new ImageBlockParam { Source = new Base64ImageSource { Data = Convert.ToBase64String(image.Data), MediaType = type } });
+        }
+
+        blocks.Add(new TextBlockParam { Text = request.Input });
+        return new UserMessageParam { Content = blocks };
     }
 
     private static List<TextBlockParam> JsonSystemOf(AssistantJsonRequest request)

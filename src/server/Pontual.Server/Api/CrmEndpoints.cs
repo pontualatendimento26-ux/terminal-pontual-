@@ -330,7 +330,11 @@ public static class CrmEndpoints
         return stale.Count;
     }
 
-    private static async Task<IResult> OverviewAsync(HttpContext context, PontualDb db, CancellationToken ct)
+    /// <summary>As situações que o dono pediu no filtro de Mensagens para aprovar (01/12/2026), nesta ordem.</summary>
+    private static readonly string[] SituationFilter =
+        ["CPF SEM PROPOSTA", "MANDOU DOCUMENTO", "SEM RESPOSTA", "AGUARDANDO DIGITAÇÃO", "SEM POSSIBILIDADE", "EM ANDAMENTO"];
+
+    private static async Task<IResult> OverviewAsync(HttpContext context, PontualDb db, CrmClient crm, CancellationToken ct)
     {
         var settings = await db.TextSettings.AsNoTracking().Where(s => s.Key.StartsWith("crm.")).ToDictionaryAsync(s => s.Key, s => s.Value, ct);
         var key = settings.GetValueOrDefault(TextSetting.CrmWebhookKey, "");
@@ -348,6 +352,8 @@ public static class CrmEndpoints
 
         await FixHandoffsAsync(db, ct);
         var pending = await waiting.OrderBy(r => r.CreatedAt).Take(100).ToListAsync(ct);
+        // Linha desconectada no CRM: o cartão avisa antes de alguém aprovar (a mensagem não sairia).
+        var lines = pending.Any(r => r.BotId.Length > 0) ? await LinesOrEmptyAsync(db, crm, ct) : null;
         var recent = await db.CrmReplies.AsNoTracking()
             .Where(r => r.Status != CrmReplyStatus.Pending && r.Status != CrmReplyStatus.Failed && r.Kind != CrmTags.Kind)
             .OrderByDescending(r => r.UpdatedAt).Take(200).ToListAsync(ct);
@@ -370,7 +376,8 @@ public static class CrmEndpoints
             user = settings.GetValueOrDefault(TextSetting.CrmUser, ""),
             hasPassword = settings.GetValueOrDefault(TextSetting.CrmPassword, "").Length > 0,
             webhookUrl = key.Length > 0 ? $"{PublicBase(context)}/api/v1/crm/webhook/{key}" : "",
-            pending = pending.Select(Dto),
+            pending = pending.Select(r => Dto(r, lines)),
+            linesChecked = lines is { Count: > 0 },
             recent = recent.Select(Dto),
             events,
             learned,
@@ -385,6 +392,10 @@ public static class CrmEndpoints
                 .GroupBy(r => r.ChatId).Select(g => g.OrderByDescending(r => r.UpdatedAt).First().Decision)
                 .Where(d => d != "").GroupBy(d => d).Select(g => new { tag = g.Key, count = g.Count() }).OrderByDescending(g => g.count).ToList(),
             tagNames = CrmTags.Names,
+            // Filtro por situação em Mensagens para aprovar: a etiqueta atual de cada cliente (as mais novas primeiro).
+            situations = (await CrmTags.LatestAsync(db, ct)).Where(r => SituationFilter.Contains(r.Decision))
+                .OrderByDescending(r => r.WaitingSince ?? r.UpdatedAt).Take(300).Select(Dto),
+            situationNames = SituationFilter,
         });
     }
 
@@ -436,7 +447,7 @@ public static class CrmEndpoints
         await SetAsync(db, TextSetting.CrmEnabled, enabled ? "1" : "0", ct);
         await audit.SaveAsync(db, AuditInfo.By(admin, "crm.settings",
             $"{admin.Name} salvou a ligação com o CRM ({(enabled ? "IA escrevendo respostas" : "IA desligada")})"), cancellationToken: ct);
-        return await OverviewAsync(context, db, ct);
+        return await OverviewAsync(context, db, context.RequestServices.GetRequiredService<CrmClient>(), ct);
     }
 
     private static async Task SetAsync(PontualDb db, string key, string value, CancellationToken ct)
@@ -545,6 +556,25 @@ public static class CrmEndpoints
             }
         }
 
+        // Linha desconectada: nada sai e a mensagem continua esperando aqui, para aprovar quando ela voltar.
+        if (reply.BotId.Length > 0)
+        {
+            IReadOnlyDictionary<string, CrmClient.LineStatus>? lines = null;
+            try
+            {
+                lines = await crm.LineStatusAsync(access, ct);
+            }
+            catch (CrmFailure)
+            {
+                // Sem a lista de linhas, segue: o próprio envio diz se falhar.
+            }
+
+            if (lines is not null && lines.TryGetValue(reply.BotId, out var line) && !line.Online)
+            {
+                throw ApiError.Conflict($"A linha \"{line.Name}\" está desconectada no CRM. Nada foi enviado: a mensagem continua aqui. Reconecte o WhatsApp dessa linha no CRM e aprove de novo.");
+            }
+        }
+
         reply.Reply = message;
         reply.ReviewedByName = admin.Name;
         reply.UpdatedAt = now;
@@ -615,7 +645,7 @@ public static class CrmEndpoints
         await SetAsync(db, TextSetting.CrmLostEnabled, enabled ? "1" : "0", ct);
         await audit.SaveAsync(db, AuditInfo.By(admin, "crm.lost",
             $"{admin.Name} {(enabled ? "ligou" : "desligou")} a busca dos clientes perdidos do CRM"), cancellationToken: ct);
-        return await OverviewAsync(context, db, ct);
+        return await OverviewAsync(context, db, context.RequestServices.GetRequiredService<CrmClient>(), ct);
     }
 
     /// <summary>Roda a busca agora (botão da tela), mesmo fora do horário e com a busca automática desligada.</summary>
@@ -624,7 +654,7 @@ public static class CrmEndpoints
     private static async Task<IResult> ClearPeriodAsync(HttpContext context, PontualDb db, CancellationToken ct)
     {
         await SetAsync(db, TextSetting.CrmLostPeriod, "", ct);
-        return await OverviewAsync(context, db, ct);
+        return await OverviewAsync(context, db, context.RequestServices.GetRequiredService<CrmClient>(), ct);
     }
 
     /// <summary>Trocar as datas na tela já filtra a lista, sem buscar nem gastar IA.</summary>
@@ -637,7 +667,7 @@ public static class CrmEndpoints
         }
 
         await SetAsync(db, TextSetting.CrmLostPeriod, $"{from:yyyy-MM-dd}|{to:yyyy-MM-dd}", ct);
-        return await OverviewAsync(context, db, ct);
+        return await OverviewAsync(context, db, context.RequestServices.GetRequiredService<CrmClient>(), ct);
     }
 
     /// <summary>Começa a leitura das conversas para pôr as etiquetas por tipo de cliente (em segundo plano: a tela acompanha).</summary>
@@ -810,9 +840,33 @@ public static class CrmEndpoints
 
     private static string Label(CrmReply r) => r.Contact.Length > 0 ? r.Contact : r.Phone.Length > 0 ? r.Phone : $"conversa {r.ConversationId}";
 
-    internal static object Dto(CrmReply r) => new
+    /// <summary>O estado das linhas no CRM, ou nada se o CRM não estiver configurado ou não responder em 5 s.</summary>
+    private static async Task<IReadOnlyDictionary<string, CrmClient.LineStatus>?> LinesOrEmptyAsync(PontualDb db, CrmClient crm, CancellationToken ct)
     {
-        id = r.Id, conversationId = r.ConversationId, contact = r.Contact, phone = r.Phone, incoming = r.Incoming, transcript = r.Transcript,
+        try
+        {
+            var access = await CrmClient.AccessAsync(db, ct);
+            if (access is null)
+            {
+                return null;
+            }
+
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(5));
+            return await crm.LineStatusAsync(access, limit.Token);
+        }
+        catch (Exception ex) when (ex is CrmFailure or OperationCanceledException or HttpRequestException && !ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    internal static object Dto(CrmReply r) => Dto(r, null);
+
+    private static object Dto(CrmReply r, IReadOnlyDictionary<string, CrmClient.LineStatus>? lines) => new
+    {
+        line = lines is not null && lines.TryGetValue(r.BotId, out var l) ? new { id = l.Id, name = l.Name, online = l.Online } : null,
+        id = r.Id, conversationId = r.ConversationId, chatId = r.ChatId, contact = r.Contact, phone = r.Phone, incoming = r.Incoming, transcript = r.Transcript,
         reply = r.Reply, draft = r.Draft, kind = r.Kind, waitingSince = r.WaitingSince, attendant = r.Attendant, decision = r.Decision, reason = r.Reason, status = r.Status, error = r.Error, reviewedBy = r.ReviewedByName,
         createdAt = r.CreatedAt, updatedAt = r.UpdatedAt, sentAt = r.SentAt,
     };

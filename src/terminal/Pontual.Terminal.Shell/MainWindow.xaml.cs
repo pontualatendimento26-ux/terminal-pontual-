@@ -174,6 +174,7 @@ public partial class MainWindow : Window
         }
 
         StartShortcuts();
+        WatchFileDialogs();
     }
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
@@ -224,6 +225,7 @@ public partial class MainWindow : Window
 
         _windowsTimer.Stop();
         StopStoreShell();
+        StopFileDialogWatch();
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged -= OnDisplayChanged;
         ReleaseBarSpace();
         foreach (var monitor in _monitors)

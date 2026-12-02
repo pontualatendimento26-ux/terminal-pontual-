@@ -416,3 +416,65 @@ textarea.campo.ia-texto-medio { min-height: 220px; }
 .nota-cartao .nota-topo .redondo { width: 30px; height: 30px; color: inherit; flex: none; }
 .nota-cartao .nota-corpo { padding: 6px 14px 14px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.45; }
 .nota-cartao .nota-corpo ul { margin: 0; padding-left: 22px; }
+
+/* ------------------------------------------------- menu lateral (estilo da Central de RH)
+   Sempre escuro, nos dois temas. Recolhido (.recolhido) mostra só os ícones. */
+.app.ad { --lat-w: 248px; padding-left: var(--lat-w); min-height: 100vh; transition: padding-left var(--t); }
+.app.ad.recolhido { --lat-w: 76px; }
+.lateral { position: fixed; inset: 0 auto 0 0; z-index: 25; width: var(--lat-w); display: flex; flex-direction: column; gap: 8px; padding: 16px 12px; background: #0e1626; border-right: 1px solid #1c2740; color: #c3cee0; overflow-y: auto; overflow-x: hidden; transition: width var(--t); }
+.lat-marca { display: flex; align-items: center; gap: 10px; padding: 4px 4px 14px; border-bottom: 1px solid #1c2740; margin-bottom: 6px; position: relative; }
+.lat-selo { width: 40px; height: 40px; flex: none; border-radius: 12px; display: grid; place-items: center; background: linear-gradient(135deg, #1d4ed8, #3b82f6); color: #fff; font-weight: 700; font-size: 14px; }
+.lat-nome { display: grid; line-height: 1.2; min-width: 0; }
+.lat-nome b { font-size: 16px; font-weight: 700; color: #3b82f6; letter-spacing: -0.02em; } .lat-nome em { font-style: normal; color: #22c55e; }
+.lat-nome small { font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: #7b8aa6; }
+.lat-sino { margin-left: auto; width: 34px; height: 34px; border-radius: 10px; border: none; background: none; color: #8b9bb7; display: grid; place-items: center; position: relative; flex: none; }
+.lat-sino:hover { background: #17223a; color: #fff; } .lat-sino .pingo { top: 5px; right: 5px; box-shadow: 0 0 0 2px #0e1626; }
+.lateral .menu { display: grid; gap: 4px; margin: 0; }
+.lateral .menu button, .lat-item { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 12px; border: 1px solid transparent; border-radius: 10px; background: none; color: #c3cee0; font-weight: 500; font-size: 14px; text-align: left; white-space: nowrap; transition: background-color var(--t), color var(--t), border-color var(--t); }
+.lateral .menu button svg, .lat-item svg { flex: none; color: #8b9bb7; }
+.lateral .menu button:hover, .lat-item:hover { background: #17223a; color: #fff; }
+.lateral .menu button[aria-current="page"] { background: #16264a; color: #60a5fa; } .lateral .menu button[aria-current="page"] svg { color: #60a5fa; }
+.lateral .menu .conta { margin-left: auto; }
+.lateral .rot { overflow: hidden; text-overflow: ellipsis; }
+.lat-rodape { margin-top: auto; display: grid; gap: 4px; padding-top: 10px; }
+.lat-recolher { border-color: #2f5fb3; }
+.lateral .eu-caixa { margin-top: 8px; padding-top: 12px; border-top: 1px solid #1c2740; }
+.lateral .eu { display: flex; align-items: center; gap: 10px; padding: 4px; }
+.lateral .eu b { color: #fff; font-size: 13px; text-transform: uppercase; } .lateral .eu small { color: #7b8aa6; font-size: 11.5px; display: block; }
+.lateral .eu b, .lateral .eu small { max-width: 160px; }
+.lateral :focus-visible { outline-color: #60a5fa; }
+/* recolhido: só os ícones; o número de pendências vira um pingo */
+.recolhido .lateral .rot, .recolhido .lat-sino { display: none; }
+.recolhido .lateral .menu button, .recolhido .lat-item { justify-content: center; padding: 0; position: relative; }
+.recolhido .lateral .menu .conta { position: absolute; top: 4px; right: 6px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
+.recolhido .lateral .eu { justify-content: center; }
+.recolhido .lat-recolher svg { transform: rotate(180deg); }
+.recolhido .lat-marca { justify-content: center; }
+.ad .recado { top: 0; }
+/* tela estreita: o menu fica recolhido sempre */
+@media (max-width: 900px) {
+  .app.ad, .app.ad.recolhido { --lat-w: 68px; }
+  .app.ad .lateral .rot, .app.ad .lat-sino, .app.ad .lat-recolher { display: none; }
+  .app.ad .lateral .menu button, .app.ad .lat-item { justify-content: center; padding: 0; position: relative; }
+  .app.ad .lateral .menu .conta { position: absolute; top: 4px; right: 4px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
+  .app.ad .lateral .eu, .app.ad .lat-marca { justify-content: center; }
+  .app.ad .caixa-pagina { width: calc(100% - 32px); }
+}
+.ad .lateral .menu { order: 0; flex: none; width: auto; flex-wrap: nowrap; }
+.ad .lateral .menu button { padding: 0 12px; font-size: 14px; }
+.lat-marca { gap: 8px; } .lat-nome b { font-size: 15px; } .lat-sino { width: 30px; }
+.lateral { scrollbar-width: thin; scrollbar-color: #24324f transparent; }
+/* Modo claro: o menu lateral acompanha o resto da página (no escuro ficam as cores de cima). */
+:root:not([data-tema="escuro"]) .lateral { background: #fff; border-right-color: var(--linha); color: var(--texto); scrollbar-color: var(--linha-forte) transparent; }
+:root:not([data-tema="escuro"]) .lat-marca, :root:not([data-tema="escuro"]) .lateral .eu-caixa { border-color: var(--linha); }
+:root:not([data-tema="escuro"]) .lat-nome b { color: var(--azul-700); } :root:not([data-tema="escuro"]) .lat-nome em { color: var(--verde-500); }
+:root:not([data-tema="escuro"]) .lat-nome small, :root:not([data-tema="escuro"]) .lateral .eu small { color: var(--suave); }
+:root:not([data-tema="escuro"]) .lateral .menu button, :root:not([data-tema="escuro"]) .lat-item { color: var(--texto); }
+:root:not([data-tema="escuro"]) .lateral .menu button svg, :root:not([data-tema="escuro"]) .lat-item svg, :root:not([data-tema="escuro"]) .lat-sino { color: var(--suave); }
+:root:not([data-tema="escuro"]) .lateral .menu button:hover, :root:not([data-tema="escuro"]) .lat-item:hover, :root:not([data-tema="escuro"]) .lat-sino:hover { background: var(--fundo); color: var(--tinta); }
+:root:not([data-tema="escuro"]) .lateral .menu button[aria-current="page"] { background: var(--azul-50); color: var(--azul-700); }
+:root:not([data-tema="escuro"]) .lateral .menu button[aria-current="page"] svg { color: var(--azul-700); }
+:root:not([data-tema="escuro"]) .lat-recolher { border-color: var(--azul-500); }
+:root:not([data-tema="escuro"]) .lateral .eu b { color: var(--tinta); }
+:root:not([data-tema="escuro"]) .lat-sino .pingo { box-shadow: 0 0 0 2px #fff; }
+:root:not([data-tema="escuro"]) .lateral :focus-visible { outline-color: var(--azul-500); }

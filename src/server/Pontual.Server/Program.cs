@@ -302,6 +302,7 @@ NeuralEndpoints.Map(api);
 RhEndpoints.Map(api);
 CoverageEndpoints.Map(api);
 CrmEndpoints.Map(api);
+CrmReasonsEndpoints.Map(api);
 NexusEndpoints.Map(api);
 SiapeEndpoints.Map(api);
 ChromeEndpoints.Map(api);

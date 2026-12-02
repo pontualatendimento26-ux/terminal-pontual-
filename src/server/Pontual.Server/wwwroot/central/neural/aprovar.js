@@ -24,12 +24,25 @@ function espera(iso) {
 }
 
 function desenharAprovar() {
-  const c = E.crm;
+  // As respostas da falta de atendente têm aba própria (Faltas das atendentes): aqui só perdidos e valor liberado.
+  // Só saem daqui as de quem está marcada como ausente hoje; o resto continua nesta fila.
+  const daFalta = new Set(faltasCrm()), c = E.crm && { ...E.crm, pending: E.crm.pending.filter((r) => !daFalta.has(r)) };
   if (!c) { $('v-aprovar').replaceChildren(el('p', { className: 'nota', textContent: 'Carregando…' })); carregarCrm(); return; }
   const nomeDe = (r) => r.attendant || SEM_ATENDENTE;
   // Separação por tipo: falta da atendente (sem kind), clientes perdidos e valor liberado do SIAPE.
   E.aprovarTipo ??= '';
-  const daFila = c.pending.filter((r) => !E.aprovarTipo || tipoDe(r) === E.aprovarTipo);
+  E.aprovarSituacao ??= '';
+  // Situação do cliente (etiqueta posta pela IA): CPF sem proposta, mandou documento, sem resposta... Os que estão
+  // na fila podem ser aprovados; os que não estão (sem possibilidade, em andamento...) aparecem só para leitura.
+  const situacoes = c.situations || [];
+  const situacaoDe = new Map(situacoes.map((s) => [s.chatId, s.decision]));
+  const naFila = c.pending.filter((r) => !E.aprovarTipo || tipoDe(r) === E.aprovarTipo).map((r) => ({ ...r, situacao: situacaoDe.get(r.chatId) || '' }));
+  let daFila = naFila;
+  if (E.aprovarSituacao) {
+    const comFila = new Set(c.pending.map((r) => r.chatId).filter(Boolean));
+    daFila = [...naFila.filter((r) => r.situacao === E.aprovarSituacao),
+      ...situacoes.filter((s) => s.decision === E.aprovarSituacao && !comFila.has(s.chatId)).map((s) => ({ ...s, situacao: s.decision, soLeitura: true }))];
+  }
   const grupos = new Map();
   for (const r of daFila) { const n = nomeDe(r); if (!grupos.has(n)) grupos.set(n, []); grupos.get(n).push(r); }
   const nomes = [...grupos.keys()].sort((a, b) => (a === SEM_ATENDENTE) - (b === SEM_ATENDENTE) || grupos.get(b).length - grupos.get(a).length || a.localeCompare(b));
@@ -39,11 +52,9 @@ function desenharAprovar() {
   const totalCorrigido = (c.learned || []).reduce((s, l) => s + (l.edited || 0), 0);
   const perdidos = c.pending.filter((r) => r.kind === 'perdido').length;
   const margens = c.pending.filter((r) => r.kind === 'margem').length;
-  const faltas = c.pending.filter((r) => tipoDe(r) === 'falta').length;
 
   const numeros = el('div', { className: 'numeros' },
     tile(c.pending.length, 'Esperando aprovação', c.pending.length ? 'Confira, corrija e aprove para enviar' : 'Nada na fila agora', c.pending.length > 0),
-    tile(faltas, 'Atendente faltou na fila', 'Respostas no lugar de quem faltou'),
     tile(perdidos, 'Clientes perdidos na fila', 'Retomadas escritas pela IA'),
     tile(margens, 'Valor liberado na fila', 'Primeiras mensagens do SIAPE'),
     tile(totalAprendido, 'Respostas aprovadas', totalAprendido ? 'Cada uma vira exemplo para a IA' : 'A primeira já começa a ensinar'),
@@ -55,9 +66,27 @@ function desenharAprovar() {
     numeros,
     c.enabled ? null : el('p', { className: 'aviso', textContent: 'A IA está desligada para o CRM. Ligue em Clientes do CRM para ela voltar a escrever.' }),
     segmentoTipo(c.pending),
+    segmentoSituacao(c, naFila, situacoes),
     el('div', { className: 'apr-layout' },
       el('div', { className: 'apr-lateral' }, cartaoAtendentes(c, nomes, grupos, aprendeu), cartaoPerdidos(c), cartaoEtiquetas(c), cartaoComoFunciona()),
-      carrosselConversas(lista, E.aprovarFiltro || 'Todas as atendentes', aprendeu.get(E.aprovarFiltro), E.aprovarTipo ? { vazio: VAZIO_TIPO[E.aprovarTipo] } : {})));
+      carrosselConversas(lista, E.aprovarFiltro || 'Todas as atendentes', aprendeu.get(E.aprovarFiltro),
+        E.aprovarSituacao ? { vazio: [`Nenhum cliente em "${E.aprovarSituacao.toLowerCase()}"`, 'A situação vem das etiquetas: clique em "Etiquetar clientes" para a IA ler as conversas.'] }
+          : E.aprovarTipo ? { vazio: VAZIO_TIPO[E.aprovarTipo] } : {})));
+}
+
+// Botões da situação do cliente, com a quantidade de cada uma (na fila + só para leitura).
+function segmentoSituacao(c, naFila, situacoes) {
+  const nomes = c.situationNames || [];
+  if (!nomes.length) return null;
+  const comFila = new Set(c.pending.map((r) => r.chatId).filter(Boolean));
+  const conta = (n) => naFila.filter((r) => r.situacao === n).length + situacoes.filter((s) => s.decision === n && !comFila.has(s.chatId)).length;
+  const rotulo = (n) => n.charAt(0) + n.slice(1).toLowerCase().replace('cpf', 'CPF');
+  return el('div', { className: 'segmento apr-tipos', role: 'group', 'aria-label': 'Situação do cliente' },
+    ...[['', 'Todas as situações'], ...nomes.map((n) => [n, `${rotulo(n)} (${mil(conta(n))})`])].map(([v, texto]) => {
+      const b = el('button', { type: 'button', 'aria-pressed': String(E.aprovarSituacao === v), textContent: texto });
+      b.onclick = () => { E.aprovarSituacao = v; E.aprovarFiltro = ''; E.carrosselId = null; desenharAprovar(); };
+      return b;
+    }));
 }
 
 const TIPOS_FILA = { '': 'Todas', falta: 'Atendente faltou', perdido: 'Clientes perdidos', margem: 'Valor liberado' };
@@ -85,7 +114,7 @@ function carrosselConversas(lista, titulo, aprendido, opcoes = {}) {
   const editavel = opcoes.editavel ?? true, chave = opcoes.chave || 'carrosselId';
   const caixa = el('div', { className: 'apr-carrossel', tabindex: '0', role: 'region', 'aria-label': editavel ? 'Conversas esperando aprovação' : 'Conversas já tratadas' });
   if (!lista.length) caixa.append(el('div', { className: 'msg' }, vazio(...(opcoes.vazio || ['Nenhuma mensagem esperando', 'Quando a IA escrever uma resposta para um cliente do CRM, ela aparece aqui, na atendente dona do cliente.']))));
-  for (const r of lista) caixa.append(cartaoCrm(r, editavel));
+  for (const r of lista) caixa.append(cartaoCrm(r, editavel && !r.soLeitura));
   const contador = el('b', { className: 'apr-contador', 'aria-live': 'polite' });
   const cima = iconeBotao('recolher', 'Conversa anterior'), baixo = iconeBotao('expandir', 'Próxima conversa');
   const cartoes = () => [...caixa.querySelectorAll(':scope > .msg')];
@@ -231,7 +260,7 @@ function cartaoEtiquetas(c) {
       btn,
       el('ul', { className: 'pontos' }, ...(c.tagNames || []).map((n) => el('li', { textContent: `${n}: ${contagem.get(n) || 0}` }))),
       el('p', { className: 'nota', textContent: quandoRodou ? `${estado === 'rodando' ? 'Começou' : 'Última rodada'} ${quando(quandoRodou)}: ${nota}` : 'Ainda não rodou.' }),
-      el('p', { className: 'nota', textContent: 'Cliente com uma dessas etiquetas não vai para Mensagens para aprovar. Etiqueta posta ou trocada à mão no CRM vale: a IA não mexe.' })));
+      el('p', { className: 'nota', textContent: 'Cliente com uma dessas etiquetas não vai para Mensagens para aprovar, menos CPF sem proposta, Mandou documento e Sem resposta, que continuam na fila. Etiqueta posta ou trocada à mão no CRM vale: a IA não mexe.' })));
 }
 
 // Uma conversa: cliente à esquerda, resposta da IA à direita (editável enquanto espera aprovação).
@@ -243,11 +272,13 @@ function cartaoCrm(r, editavel) {
   const margem = r.kind === 'margem';
   const selos = el('div', { className: 'msg-selos' },
     r.kind === 'perdido' ? selo('pending', 'Cliente perdido') : margem ? selo('system', 'Valor liberado') : r.kind ? null : selo('system', 'Atendente faltou'),
-    editavel && r.waitingSince ? selo('error liso', `esperando ${espera(r.waitingSince)}`) : selo(classe, rotulo),
+    r.situacao ? selo('system', r.situacao) : null,
+    editavel && r.line ? selo(r.line.online ? 'active' : 'error', r.line.online ? `Linha ${r.line.name} conectada` : `Linha ${r.line.name} desconectada`) : null,
+    r.soLeitura ? selo('disabled', 'fora da fila') : editavel && r.waitingSince ? selo('error liso', `esperando ${espera(r.waitingSince)}`) : selo(classe, rotulo),
     el('small', { textContent: tempo }));
   const partes = [
     el('header', { className: 'msg-topo' }, avatar(nome), el('div', { className: 'msg-quem' }, el('b', { textContent: nome }), sub ? el('small', { textContent: sub }) : null), selos),
-    el('div', { className: 'msg-balao cliente' }, el('b', { textContent: margem ? 'Dados da base do SIAPE' : 'Cliente escreveu' }), el('span', { textContent: r.incoming })),
+    el('div', { className: 'msg-balao cliente' }, el('b', { textContent: margem ? 'Dados da base do SIAPE' : 'Cliente escreveu' }), el('span', { textContent: r.incoming || (r.soLeitura ? 'A última mensagem não foi guardada nesta leitura; ela aparece na próxima vez que a IA etiquetar.' : '') })),
   ];
   if (editavel) {
     const campo = el('textarea', { className: 'campo', value: E.crmTextos.get(r.id) ?? r.reply, 'aria-label': `Resposta para ${nome}`, placeholder: 'Escreva a resposta para o cliente' });
@@ -258,6 +289,12 @@ function cartaoCrm(r, editavel) {
 
     const aprovar = botao('Aprovar e enviar', 'enviar', 'btn mini');
     aprovar.onclick = async () => { if (await agirCrm(aprovar, () => api('POST', `/neural/crm/replies/${r.id}/approve`, { message: campo.value }), `Enviada para ${nome}.`)) E.crmTextos.delete(r.id); };
+    // Linha desconectada no CRM: a mensagem não sairia. Fica aqui guardada até a linha voltar.
+    if (r.line && !r.line.online) {
+      aprovar.disabled = true;
+      aprovar.title = `A linha ${r.line.name} está desconectada no CRM. Reconecte o WhatsApp dela no CRM; quando voltar, este botão libera.`;
+      partes.push(el('p', { className: 'aviso', textContent: `A linha ${r.line.name} está desconectada no CRM: esta mensagem não sairia. Ela continua guardada aqui; reconecte o WhatsApp dessa linha no CRM e aprove depois.` }));
+    }
     const sugerido = r.decision === 'humano';
     const humano = botao(sugerido ? 'Passar para atendente (sugerido)' : 'Passar para atendente', null, sugerido ? 'btn mini' : 'btn claro mini');
     humano.title = 'Manda o texto da caixa ao cliente (se houver) e devolve a conversa para a atendente escolhida ao lado, no CRM.';
@@ -359,7 +396,7 @@ function desenharCrm() {
   $('v-crm').replaceChildren(
     numeros,
     el('div', { className: 'apr-layout' },
-      el('div', { className: 'apr-lateral crm-lateral' }, estado, filtro, ligacao, avisos),
+      el('div', { className: 'apr-lateral crm-lateral' }, estado, typeof cartaoMotivos === 'function' ? cartaoMotivos() : null, filtro, ligacao, avisos),
       carrosselConversas(lista, titulo, null, {
         editavel: false, chave: 'crmCarrosselId',
         sub: 'Role ou use as setas para passar de conversa em conversa.',

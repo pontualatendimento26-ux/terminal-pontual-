@@ -27,6 +27,7 @@
     <div class="marca"><span class="orbe pequeno" aria-hidden="true"></span><span><b>Central Neural</b><small>IA Pontual</small></span></div>
     <nav id="nav">
       <button type="button" data-ir="mapa"><i data-ic="cerebro"></i><span>Cérebro Neural</span></button>
+      <button type="button" data-ir="faltas"><i data-ic="relogio"></i><span>Mensagens de quem faltou</span><em class="alerta" id="n-faltas" hidden></em></button>
       <button type="button" data-ir="aprovar"><i data-ic="balao"></i><span>Mensagens para aprovar</span><em class="alerta" id="n-aprovar" hidden></em></button>
       <button type="button" data-ir="roteiros"><i data-ic="roteiro"></i><span>Roteiros</span><em id="n-roteiros"></em></button>
       <button type="button" data-ir="documentos"><i data-ic="documento"></i><span>Documentos</span><em id="n-documentos"></em></button>
@@ -39,8 +40,10 @@
       <button type="button" data-ir="visao"><i data-ic="visao"></i><span>Visão Geral</span></button>
     </nav>
     <div class="trilho-fim">
-      <a href="/central/"><i data-ic="voltar"></i><span>Central do TI</span></a>
-      <div class="eu"><b id="eu-nome"></b><small id="eu-funcao"></small></div>
+      <button type="button" class="recolher-menu" id="recolher-menu" aria-pressed="false" title="Recolher menu"><i data-ic="setas"></i><span>Recolher menu</span></button>
+      <a href="/central/" title="Central do TI"><i data-ic="voltar"></i><span>Central do TI</span></a>
+      <button type="button" id="sair" title="Sair"><i data-ic="sair"></i><span>Sair</span></button>
+      <div class="eu" id="eu"><span class="eu-avatar" id="eu-avatar" aria-hidden="true"></span><span class="eu-texto"><b id="eu-nome"></b><small id="eu-funcao"></small></span></div>
     </div>
   </aside>
 
@@ -86,6 +89,7 @@
     <section class="vista rolagem" data-vista="documentos" hidden><div class="conteudo" id="v-documentos"></div></section>
     <section class="vista rolagem" data-vista="aprendizado" hidden><div class="conteudo" id="v-aprendizado"></div></section>
     <section class="vista rolagem" data-vista="horarios" hidden><div class="conteudo" id="v-horarios"></div></section>
+    <section class="vista rolagem" data-vista="faltas" hidden><div class="conteudo" id="v-faltas"></div></section>
     <section class="vista rolagem" data-vista="aprovar" hidden><div class="conteudo" id="v-aprovar"></div></section>
     <section class="vista rolagem" data-vista="crm" hidden><div class="conteudo" id="v-crm"></div></section>
     <section class="vista rolagem" data-vista="nexus" hidden><div class="conteudo" id="v-nexus"></div></section>
@@ -186,6 +190,8 @@
 <script src="/central/neural/neural.js"></script>
 <script src="/central/neural/roteiros.js"></script>
 <script src="/central/neural/aprovar.js"></script>
+<script src="/central/neural/faltas.js"></script>
 <script src="/central/neural/siape.js"></script>
+<script src="/central/neural/motivos.js"></script>
 </body>
 </html>

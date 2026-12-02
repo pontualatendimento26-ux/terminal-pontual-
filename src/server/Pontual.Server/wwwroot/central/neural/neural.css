@@ -441,3 +441,27 @@ dialog::backdrop { background: rgba(2, 4, 9, 0.72); backdrop-filter: blur(4px); 
 .crm-lateral details > .cartao { border: 0; background: none; box-shadow: none; backdrop-filter: none; margin: 0; padding: 4px 18px 16px; }
 .crm-lateral details > .cartao .cartao-topo { display: none; }
 .apr-tipos { flex-wrap: wrap; margin: 0 0 14px; }
+
+/* Menu lateral: recolher, sair e avatar (mesmo desenho da Central do TI, no estilo da Neural). */
+.app { transition: grid-template-columns var(--t); }
+.trilho-fim button { display: flex; align-items: center; gap: 11px; min-height: 42px; padding: 0 12px; border: 1px solid transparent; border-radius: 11px; background: none; color: var(--suave); text-align: left; transition: background-color var(--t), color var(--t), border-color var(--t); }
+.trilho-fim button:hover { background: rgba(120, 170, 255, 0.07); color: var(--texto); }
+.trilho-fim { gap: 4px; }
+.trilho-fim .recolher-menu { border-color: rgba(79, 216, 255, 0.28); }
+.trilho-fim .recolher-menu:hover { border-color: rgba(79, 216, 255, 0.5); }
+.trilho-fim span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.eu { display: flex; align-items: center; gap: 10px; padding: 10px 4px 0; margin-top: 6px; border-top: 1px solid var(--linha); min-width: 0; }
+.eu-avatar { width: 34px; height: 34px; flex: none; border-radius: 50%; display: grid; place-items: center; font: 600 12px Sora, Inter, sans-serif; color: #fff; background: linear-gradient(135deg, var(--eletrico), var(--violeta)); box-shadow: 0 0 14px rgba(79, 216, 255, 0.25); }
+.eu-texto { min-width: 0; }
+.app.recolhido { grid-template-columns: 72px minmax(0, 1fr); }
+.recolhido .trilho { padding-left: 10px; padding-right: 10px; }
+.recolhido .marca span:last-child, .recolhido .trilho nav button span, .recolhido .trilho nav em:not(.alerta), .recolhido .trilho-fim span:not(.eu-avatar) { display: none; }
+.recolhido .marca { justify-content: center; padding-left: 0; padding-right: 0; }
+.recolhido .trilho nav button, .recolhido .trilho-fim a, .recolhido .trilho-fim button { justify-content: center; padding: 0; position: relative; }
+.recolhido .trilho nav em.alerta { position: absolute; top: 3px; right: 3px; font-size: 10px; padding: 0 5px; }
+.recolhido .recolher-menu svg { transform: rotate(180deg); }
+.recolhido .eu { justify-content: center; padding-left: 0; padding-right: 0; }
+@media (max-width: 900px) {
+  .eu { display: flex; justify-content: center; } .eu-texto, .trilho-fim .recolher-menu, .trilho-fim button span { display: none; }
+  .trilho-fim button { justify-content: center; padding: 0; }
+}

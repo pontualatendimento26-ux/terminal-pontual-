@@ -40,7 +40,10 @@ public static class CrmLost
     public sealed record Result(int Checked, int Created, string Note);
 
     /// <summary>Uma fala do histórico do CRM.</summary>
-    public sealed record Message(DateTime At, bool FromMe, string Who, string Text, string WppId);
+    public sealed record Message(DateTime At, bool FromMe, string Who, string Text, string WppId, string ImagePath = "");
+
+    /// <summary>No máximo tantas imagens do cliente vão para a IA por conversa: as mais novas.</summary>
+    private const int MaxImages = 3;
 
     public const string Rules =
         """
@@ -56,6 +59,7 @@ public static class CrmLost
         - <situacao_no_crm> diz em que etapa o cliente está. Em "Ganho" ou "Perdido" a Pontual já encerrou o caso: só responda se o cliente pediu ou perguntou algo novo que ficou sem resposta.
         - Se a Pontual disse que não dá e o cliente perguntou o porquê, discordou ou mostrou que não entendeu, ele NÃO está finalizado: a pergunta espera resposta.
         - Em <ja_finalizados> estão conversas que a equipe marcou como finalizadas: trate como elas as que forem parecidas.
+        - Quando vierem imagens do cliente (<imagens>), olhe o que elas mostram (contracheque, extrato, print de simulação ou de proposta, documento, conversa com outro banco) e responda com base nisso, como a atendente faria vendo a foto. Não repita dados sensíveis da imagem (CPF, número de conta) na mensagem. Se a imagem estiver ilegível ou cortada, peça com educação outra foto. Se a mensagem só disser [image] e não vier imagem anexada, você não viu a foto: não invente o que ela mostra.
         - "humano" quando só a atendente pode responder (valor, proposta ou situação de contrato que não está na conversa, reclamação, cancelamento). Em "mensagem" escreva, como ela, um texto curto que retoma e assume o retorno ("Desculpa a demora! Vou verificar a sua situação e te dou um retorno por aqui"), reconhecendo o que o cliente contou; em "motivo" diga o que a atendente precisa fazer para cumprir esse retorno.
         """;
 
@@ -320,6 +324,16 @@ public static class CrmLost
             return (reply, false);
         }
 
+        // As fotos que o cliente mandou e ficaram sem resposta (as mais novas) vão junto para a IA olhar.
+        var images = new List<AssistantImage>();
+        foreach (var path in history.Skip(lastTeam + 1).Where(m => !m.FromMe && m.ImagePath.Length > 0).Select(m => m.ImagePath).TakeLast(MaxImages))
+        {
+            if (await crm.ImageAsync(access, path, ct) is { } image)
+            {
+                images.Add(image);
+            }
+        }
+
         var days = Math.Max(1, (int)(now - waiting).TotalDays);
         var input = new StringBuilder()
             .Append("<atendente>").Append(owner.Length > 0 ? owner : "não definida: escreva no jeito geral da equipe").Append("</atendente>\n")
@@ -327,12 +341,13 @@ public static class CrmLost
             .Append("<situacao_no_crm>").Append(stage.Length > 0 ? stage : "não informada").Append("</situacao_no_crm>\n\n")
             .Append("<conversa>\n").Append(transcript).Append("\n</conversa>\n\n")
             .Append("<mensagens_sem_resposta>\n").Append(incoming).Append("\n</mensagens_sem_resposta>")
+            .Append(images.Count > 0 ? $"\n\n<imagens>As {images.Count} imagem(ns) anexadas são as que o cliente mandou nas mensagens sem resposta, na ordem.</imagens>" : "")
             .Append(await FinishedExamplesAsync(db, ct))
             .Append(await CrmEndpoints.LearnedAsync(db, owner, ct));
         try
         {
             var request = new AssistantJsonRequest(apiKey, AssistantEndpoints.ModelOf(settings), "", input.ToString(),
-                CrmAgent.Schema, [.. cached, Rules], new AssistantUsageTag(UsageKind.Crm));
+                CrmAgent.Schema, [.. cached, Rules], new AssistantUsageTag(UsageKind.Crm), images);
             var decision = await CrmAgent.WithoutHandoffAsync(model, request, CrmAgent.ParseDecision(await model.AskJsonAsync(request, ct)), owner, ct);
             reply.Decision = decision.Action;
             reply.Reply = decision.Message;
@@ -557,7 +572,8 @@ public static class CrmLost
 
             var at = m.TryGetProperty("timestamp", out var ts) && ts.TryGetInt64(out var ms) ? DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime : DateTime.MinValue;
             var fromMe = m.TryGetProperty("is_from_me", out var f) && f.ValueKind == JsonValueKind.True;
-            list.Add(new Message(at, fromMe, fromMe ? who : "", text.Length <= CrmAgent.MaxText ? text : text[..CrmAgent.MaxText], Str(m, "wpp_id")));
+            var image = type.Equals("image", StringComparison.OrdinalIgnoreCase) ? Str(m, "media_path") : "";
+            list.Add(new Message(at, fromMe, fromMe ? who : "", text.Length <= CrmAgent.MaxText ? text : text[..CrmAgent.MaxText], Str(m, "wpp_id"), image));
         }
 
         list.Sort((a, b) => a.At.CompareTo(b.At));

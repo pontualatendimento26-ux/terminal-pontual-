@@ -7,6 +7,8 @@
 // ================================================================= ícones
 // Textos fixos deste arquivo; é o único uso de innerHTML e nunca recebe dado do servidor.
 const IC = {
+  setas: '<path d="m11 17-5-5 5-5M18 17l-5-5 5-5"/>',
+  sair: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M15 8l4 4-4 4M19 12H9"/>',
   cerebro: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="9" stroke-dasharray="3 3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/>',
   roteiro: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
   documento: '<path d="M4 6a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/>',
@@ -94,7 +96,8 @@ const VISTAS = {
   documentos: ['Documentos', 'PDF, DOCX, TXT e planilhas (XLSX, CSV): o texto é extraído e entra na base.'],
   aprendizado: ['Aprendizado das atendentes', 'O que as conversas ensinam. Nada vira fonte oficial sem a sua aprovação.'],
   horarios: ['Horários da IA', 'Os dias e os horários em que a IA pode atender os clientes no lugar de cada atendente.'],
-  aprovar: ['Mensagens para aprovar', 'As respostas que a IA escreveu para os clientes do CRM, separadas por atendente. Tudo o que você aprova vira exemplo para a IA.'],
+  faltas: ['Mensagens de quem faltou', 'A IA respondeu os clientes de quem faltou hoje. Aprove aqui antes de enviar.'],
+  aprovar: ['Mensagens para aprovar', 'Clientes perdidos e valor liberado: as mensagens que a IA escreveu para os clientes do CRM. As de quem faltou hoje ficam na aba Mensagens de quem faltou.'],
   crm: ['Clientes do CRM', 'A IA escreve a resposta para os clientes do sistema interno; nada vai ao cliente sem a sua aprovação.'],
   nexus: ['Consulta no Nexus', 'A atendente manda o CPF no chat da IA e vê em qual banco o cliente passa, pelo roteiro do Nexus.'],
   siape: ['Valor liberado (SIAPE)', 'Todo mês a Central lê a base do SIAPE, a IA escreve para quem está com valor liberado acima do mínimo e a mensagem sai pelo CRM depois de aprovada.'],
@@ -164,6 +167,8 @@ async function iniciar() {
   if (!['admin', 'superadmin'].includes(eu.role)) { $('carga').hidden = true; $('negado').hidden = false; return; }
   E.eu = eu;
   $('eu-nome').textContent = eu.name;
+  $('eu-avatar').textContent = String(eu.name || '?').trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
+  $('eu').title = eu.name || '';
   $('eu-funcao').textContent = eu.role === 'superadmin' ? 'Superadministrador' : 'Administrador';
   try { E.d = await api('GET', '/neural'); } catch (e) {
     $('carga').hidden = true; $('negado').hidden = false;
@@ -199,6 +204,7 @@ function desenhar() {
   $('n-documentos').textContent = mil(itensDe('document').length);
   $('n-base').textContent = mil(d.items.length);
   $('n-pendentes').textContent = mil(d.suggestions.pending); $('n-pendentes').hidden = !d.suggestions.pending;
+  contarFaltas();
 
   const chip = $('chip-modo');
   chip.classList.toggle('atencao', !d.settings.hasKey);
@@ -215,6 +221,7 @@ function desenhar() {
   else if (E.vista === 'horarios') desenharHorarios();
   else if (E.vista === 'crm') desenharCrm();
   else if (E.vista === 'aprovar') desenharAprovar();
+  else if (E.vista === 'faltas') desenharFaltas();
   else if (E.vista === 'nexus') desenharNexus();
   else if (E.vista === 'siape') desenharSiape();
   else if (E.vista === 'visao') desenharVisao();
@@ -239,7 +246,7 @@ function grafo() {
     // O Agente RH: um círculo à parte, ligado ao núcleo por API, entre Documentos e Conhecimentos (desenho do dono).
     // Só o superadministrador vê. Dele pende a atendente ideal (os pontos fortes de todas num perfil só).
     if (tipo === 'document' && d.rh) {
-      nos.push({ id: 'rh', pai: 'ia', tipo: 'agente', ramo: 'agente', rotulo: 'Agente RH', via: 'api' });
+      nos.push({ id: 'rh', pai: 'ia', tipo: 'agente', ramo: 'agente', rotulo: 'Agente RH' });
       nos.push({ id: 'a:ideal', pai: 'rh', tipo: 'rh', ramo: 'agente', rotulo: 'Atendente ideal', estado: d.ideal?.generated ? 'active' : 'pending' });
       // As personas de cliente da Central de RH pendem da atendente ideal, em grupos pela situação.
       const personas = d.rhPersonas || [];
@@ -641,7 +648,9 @@ function secaoCobertura(deviceId, a) {
     !c.replies.length && c.mode ? el('p', { className: 'nota', textContent: 'Nenhuma mensagem tratada ainda. As conversas aparecem aqui assim que chegar mensagem nova de cliente no WhatsApp desse computador.' }) : null);
 }
 
-function cartaoCobertura(deviceId, r, editavel) {
+// depois: o que redesenhar ao aprovar/recusar (padrão: a ficha da atendente; a aba Faltas passa a dela).
+function cartaoCobertura(deviceId, r, editavel, depois) {
+  const redesenhar = depois || (() => gavetaAtendente(deviceId));
   const [rotulo, classe] = SITUACAO_COBERTURA[r.status] || [r.status, 'liso'];
   const partes = [
     el('header', {}, selo(classe, rotulo), el('b', { textContent: r.contact }), el('small', { textContent: quando(r.sentAt || r.createdAt) })),
@@ -652,9 +661,9 @@ function cartaoCobertura(deviceId, r, editavel) {
   if (editavel) {
     const campo = el('textarea', { className: 'campo', value: r.reply, 'aria-label': `Resposta para ${r.contact}` });
     const aprovar = botao('Aprovar e enviar', null, 'btn mini');
-    aprovar.onclick = async () => { if (await agir(aprovar, () => api('POST', `/neural/coverage/${r.id}/approve`, { message: campo.value }), 'Aprovada. O Terminal envia na próxima volta.')) gavetaAtendente(deviceId); };
+    aprovar.onclick = async () => { if (await agir(aprovar, () => api('POST', `/neural/coverage/${r.id}/approve`, { message: campo.value }), 'Aprovada. O Terminal envia na próxima volta.')) redesenhar(); };
     const recusar = botao('Recusar', null);
-    recusar.onclick = async () => { if (await agir(recusar, () => api('POST', `/neural/coverage/${r.id}/reject`), 'Resposta recusada. Nada foi enviado.')) gavetaAtendente(deviceId); };
+    recusar.onclick = async () => { if (await agir(recusar, () => api('POST', `/neural/coverage/${r.id}/reject`), 'Resposta recusada. Nada foi enviado.')) redesenhar(); };
     partes.push(el('b', { textContent: 'Resposta proposta (você pode editar)' }), campo, el('div', { className: 'botoes' }, aprovar, recusar));
   } else if (r.reply) {
     partes.push(el('div', { className: 'citacao' }, el('b', { textContent: r.status === 'draft' ? `Resposta escrita (${DECISAO_COBERTURA[r.decision] || ''})` : 'Resposta' }), r.reply));
@@ -1532,8 +1541,9 @@ function carregarUsuariosCrm() {
 
 async function carregarCrm() {
   try { E.crm = await api('GET', '/neural/crm'); } catch (e) { if (E.vista === 'crm') recado(e.message, true); return; }
-  const n = E.crm.pending.length;
+  const n = E.crm.pending.length - faltasCrm().length;
   $('n-aprovar').textContent = mil(n); $('n-aprovar').hidden = !n;
+  contarFaltas();
   const margem = E.crm.pending.filter((r) => r.kind === 'margem').length;
   $('n-siape').textContent = mil(margem); $('n-siape').hidden = !margem;
   // Não redesenha com alguém escrevendo: perderia o cursor.
@@ -1541,6 +1551,7 @@ async function carregarCrm() {
   const editando = (id) => ativo && $(id).contains(ativo) && ['TEXTAREA', 'INPUT', 'SELECT'].includes(ativo.tagName);
   if (E.vista === 'crm' && !editando('v-crm')) desenharCrm();
   if (E.vista === 'aprovar' && !editando('v-aprovar')) desenharAprovar();
+  if (E.vista === 'faltas' && !editando('v-faltas')) desenharFaltas();
 }
 setInterval(() => { if (!document.hidden && E.eu) carregarCrm(); }, 10000);
 
@@ -1559,6 +1570,7 @@ function desenharCrm() {
   irAprovar.onclick = () => ir('aprovar');
   $('v-crm').replaceChildren(...[
     cartaoLigacaoCrm(c),
+    typeof cartaoMotivos === 'function' ? cartaoMotivos() : null,
     el('div', { className: 'cartao' },
       el('h2', { textContent: 'Respostas esperando aprovação' }),
       el('p', { className: 'nota', textContent: 'Agora ficam na aba Mensagens para aprovar, separadas por atendente.' }),
@@ -1901,3 +1913,22 @@ function desenharNexus() {
       el('h2', { textContent: 'Últimas consultas' }),
       ...(linhas.length ? linhas : [el('p', { className: 'nota', textContent: 'Nenhuma consulta ainda.' })])));
 }
+
+// Menu lateral recolhido (só os ícones): a escolha fica gravada neste navegador.
+function aplicarRecolhido(sim) {
+  $('app').classList.toggle('recolhido', sim);
+  $('recolher-menu').setAttribute('aria-pressed', String(sim));
+  $('recolher-menu').title = sim ? 'Abrir menu' : 'Recolher menu';
+  $('recolher-menu').querySelector('span').textContent = sim ? 'Abrir menu' : 'Recolher menu';
+}
+try { aplicarRecolhido(localStorage.getItem('pontual.neural.recolhido') === '1'); } catch { aplicarRecolhido(false); }
+$('recolher-menu').onclick = () => {
+  const sim = !$('app').classList.contains('recolhido');
+  aplicarRecolhido(sim);
+  try { localStorage.setItem('pontual.neural.recolhido', sim ? '1' : '0'); } catch { /* vale até recarregar */ }
+};
+// Sair encerra a sessão (a mesma da Central do TI) e volta para a tela de entrada.
+$('sair').onclick = async () => {
+  try { await api('POST', '/auth/logout'); } catch { /* mesmo sem resposta, volta para o login */ }
+  location.href = '/central/';
+};

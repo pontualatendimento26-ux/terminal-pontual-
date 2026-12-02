@@ -87,34 +87,36 @@
 
 <!-- ==================================================== CENTRAL DO TI -->
 <div class="app ad" id="app-ad" hidden>
-  <header class="topo"><div class="caixa-pagina">
-    <span class="logo" data-logo></span>
-    <span class="produto">Central do TI</span>
+  <aside class="lateral" aria-label="Menu da Central do TI">
+    <div class="lat-marca">
+      <span class="lat-selo" aria-hidden="true">TI</span>
+      <span class="lat-nome rot"><b>Pontual<em>Consig</em></b><small>Central do TI</small></span>
+      <button type="button" class="lat-sino" id="sino" aria-label="Ver notificações" title="Notificações"><span data-ic="bell" data-tam="18"></span><i class="pingo" id="sino-ponto" hidden></i></button>
+    </div>
     <nav class="menu" aria-label="Seções">
-      <button type="button" data-secao="visao" aria-current="page">Visão geral</button>
-      <button type="button" data-secao="apps">Sites e programas</button>
-      <button type="button" data-secao="chrome">Sites nos navegadores<span class="conta" id="conta-chrome" hidden></span></button>
-      <button type="button" data-secao="aplicativos">Aplicativos<span class="conta" id="conta-aplicativos" hidden></span></button>
-      <button type="button" data-secao="alertas">Alertas<span class="conta" id="conta-alertas" hidden></span></button>
-      <button type="button" data-secao="notificacoes">Notificações<span class="conta azul" id="conta-notif" hidden></span></button>
-      <button type="button" data-secao="assistente">Assistente</button>
-      <button type="button" data-secao="auditoria">Auditoria</button>
+      <button type="button" data-secao="visao" aria-current="page" title="Visão geral"><span data-ic="grid"></span><span class="rot">Visão geral</span></button>
+      <button type="button" data-secao="apps" title="Sites e programas"><span data-ic="window"></span><span class="rot">Sites e programas</span></button>
+      <button type="button" data-secao="chrome" title="Sites nos navegadores"><span data-ic="globe"></span><span class="rot">Sites nos navegadores</span><span class="conta" id="conta-chrome" hidden></span></button>
+      <button type="button" data-secao="aplicativos" title="Aplicativos"><span data-ic="apps"></span><span class="rot">Aplicativos</span><span class="conta" id="conta-aplicativos" hidden></span></button>
+      <button type="button" data-secao="alertas" title="Alertas"><span data-ic="alert"></span><span class="rot">Alertas</span><span class="conta" id="conta-alertas" hidden></span></button>
+      <button type="button" data-secao="notificacoes" title="Notificações"><span data-ic="bell"></span><span class="rot">Notificações</span><span class="conta azul" id="conta-notif" hidden></span></button>
+      <button type="button" data-secao="assistente" title="Assistente"><span data-ic="sparkle"></span><span class="rot">Assistente</span></button>
+      <button type="button" data-secao="auditoria" title="Auditoria"><span data-ic="history"></span><span class="rot">Auditoria</span></button>
+      <button type="button" data-secao="admins" id="ir-admins" title="Administradores"><span data-ic="key"></span><span class="rot">Administradores</span></button>
     </nav>
-    <div class="fim">
-      <button type="button" class="redondo" id="btn-qr" aria-label="QR code para instalar no celular" title="QR code: instalar no celular"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/></svg></button>
-      <button type="button" class="redondo" id="tema" aria-label="Ativar o modo escuro" title="Modo escuro"></button>
-      <button type="button" class="redondo" id="sino" aria-label="Ver notificações"><span data-ic="bell" data-tam="20"></span><i class="pingo" id="sino-ponto" hidden></i></button>
+    <div class="lat-rodape">
+      <button type="button" class="lat-item lat-recolher" id="recolher" aria-pressed="false" title="Recolher menu"><span data-ic="recolher"></span><span class="rot">Recolher menu</span></button>
+      <button type="button" class="lat-item" id="btn-qr" title="QR code: instalar no celular" aria-label="QR code para instalar no celular"><span data-ic="qr"></span><span class="rot">Instalar no celular</span></button>
+      <button type="button" class="lat-item" id="tema" aria-label="Ativar o modo escuro" title="Modo escuro"></button>
+      <button type="button" class="lat-item" id="sair" title="Sair"><span data-ic="logout"></span><span class="rot">Sair</span></button>
       <div class="eu-caixa">
-        <button type="button" class="eu" id="eu" aria-haspopup="true" aria-expanded="false" aria-controls="menu-eu">
-          <span class="avatar" id="eu-avatar" aria-hidden="true"></span><span><b id="eu-nome"></b><small id="eu-funcao"></small></span>
-        </button>
-        <div class="menu-eu" id="menu-eu" hidden>
-          <button type="button" id="ir-admins"><span data-ic="users"></span>Administradores</button>
-          <button type="button" id="sair"><span data-ic="logout"></span>Sair</button>
+        <div class="eu" id="eu">
+          <span class="avatar" id="eu-avatar" aria-hidden="true"></span><span class="rot"><b id="eu-nome"></b><small id="eu-funcao"></small></span>
         </div>
+        <div class="menu-eu" id="menu-eu" hidden></div>
       </div>
     </div>
-  </div></header>
+  </aside>
 
   <div class="faixa-rede" id="faixa-rede" role="alert" hidden><div class="caixa-pagina">
     <span data-ic="offline"></span><span>Sem conexão com o servidor. Os dados na tela podem estar desatualizados; uma nova tentativa é feita sozinha.</span>

@@ -166,6 +166,61 @@ public sealed class CrmClient
             .ToList();
     }
 
+    /// <summary>Uma linha de WhatsApp do CRM e se ela está conectada agora.</summary>
+    public sealed record LineStatus(string Id, string Name, bool Online);
+
+    /// <summary>
+    /// Se cada linha está conectada, pela mesma regra da tela do CRM (bate-papo): <c>online</c> verdadeiro ou
+    /// <c>status</c> "ready"/"authenticated". Linha arquivada (<c>deleted</c>) conta como desconectada.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<string, LineStatus>> LineStatusAsync(CrmAccess access, CancellationToken ct)
+    {
+        JsonElement json;
+        try
+        {
+            using var all = await SendAsync(access, HttpMethod.Get, "/api/sessions/all", null, ct);
+            json = await ReadAsync(all, ct);
+        }
+        catch (CrmFailure)
+        {
+            using var some = await SendAsync(access, HttpMethod.Get, "/api/sessions", null, ct);
+            json = await ReadAsync(some, ct);
+        }
+
+        var result = new Dictionary<string, LineStatus>(StringComparer.Ordinal);
+        if (json.ValueKind != JsonValueKind.Array)
+        {
+            return result;
+        }
+
+        foreach (var s in json.EnumerateArray())
+        {
+            if (s.ValueKind != JsonValueKind.Object || !s.TryGetProperty("id", out var idValue))
+            {
+                continue;
+            }
+
+            var hasStatus = s.TryGetProperty("status", out var st) && st.ValueKind == JsonValueKind.String;
+            var hasOnline = s.TryGetProperty("online", out var on) && on.ValueKind is JsonValueKind.True or JsonValueKind.False;
+            if (!hasStatus && !hasOnline)
+            {
+                continue; // sem informação: não dá para dizer que caiu, então não trava o envio
+            }
+
+            var online = hasOnline && on.ValueKind == JsonValueKind.True || hasStatus && st.GetString() is "ready" or "authenticated";
+            if (s.TryGetProperty("deleted", out var del) && (del.ValueKind == JsonValueKind.True || del.ValueKind == JsonValueKind.Number && del.TryGetInt32(out var d) && d != 0))
+            {
+                online = false;
+            }
+
+            var id = idValue.ToString();
+            var name = s.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() ?? id : id;
+            result[id] = new LineStatus(id, name, online);
+        }
+
+        return result;
+    }
+
     /// <summary>Uma página (20) das conversas cuja última mensagem é do cliente, nestas linhas, da mais nova para a mais velha.</summary>
     public async Task<(JsonElement Chats, bool More)> WaitingChatsAsync(CrmAccess access, IEnumerable<string> lineIds, DateTime fromDay, DateTime toDay, int page, CancellationToken ct)
     {
@@ -187,6 +242,15 @@ public sealed class CrmClient
         var chats = json.ValueKind == JsonValueKind.Object && json.TryGetProperty("chats", out var c) && c.ValueKind == JsonValueKind.Array ? c : default;
         var more = json.ValueKind == JsonValueKind.Object && json.TryGetProperty("temMais", out var m) && m.ValueKind == JsonValueKind.True;
         return (chats, more);
+    }
+
+    /// <summary>As conversas (primeira página) que a busca do bate-papo acha com este texto (telefone), em qualquer data e situação.</summary>
+    public async Task<JsonElement> SearchChatsAsync(CrmAccess access, IEnumerable<string> lineIds, string text, CancellationToken ct)
+    {
+        var query = $"/api/chat/contacts?page=1&busca={Uri.EscapeDataString(text)}&botId={Uri.EscapeDataString(string.Join(',', lineIds))}&status=todos&vendedores=&tags=&etapas=&ordem=desc";
+        using var response = await SendAsync(access, HttpMethod.Get, query, null, ct);
+        var json = await ReadAsync(response, ct);
+        return json.ValueKind == JsonValueKind.Object && json.TryGetProperty("chats", out var c) && c.ValueKind == JsonValueKind.Array ? c : default;
     }
 
     /// <summary>
@@ -221,6 +285,48 @@ public sealed class CrmClient
             $"/api/chat/messages?chatId={Uri.EscapeDataString(chatId)}&botId={Uri.EscapeDataString(botId)}", null, ct);
         var json = await ReadAsync(response, ct);
         return json.ValueKind == JsonValueKind.Object && json.TryGetProperty("messages", out var list) && list.ValueKind == JsonValueKind.Array ? list : default;
+    }
+
+    /// <summary>Maior imagem que a IA aceita (5 MB).</summary>
+    public const int MaxImageBytes = 5 * 1024 * 1024;
+
+    /// <summary>
+    /// Baixa a imagem do <c>media_path</c> de uma mensagem. Só do próprio endereço do CRM, até <see cref="MaxImageBytes"/> e
+    /// só JPEG, PNG, GIF ou WebP (conferido pelos primeiros bytes). Nulo se não der: a IA segue sem ela.
+    /// </summary>
+    public async Task<AssistantImage?> ImageAsync(CrmAccess access, string mediaPath, CancellationToken ct)
+    {
+        if (!Uri.TryCreate(new Uri(access.Url + "/"), mediaPath, out var url)
+            || !string.Equals(url.Authority, new Uri(access.Url).Authority, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", await TokenAsync(access, ct));
+            using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentLength > MaxImageBytes)
+            {
+                return null;
+            }
+
+            var data = await response.Content.ReadAsByteArrayAsync(ct);
+            var type = data switch
+            {
+                [0xFF, 0xD8, 0xFF, ..] => "image/jpeg",
+                [0x89, 0x50, 0x4E, 0x47, ..] => "image/png",
+                [0x47, 0x49, 0x46, ..] => "image/gif",
+                [0x52, 0x49, 0x46, 0x46, _, _, _, _, 0x57, 0x45, 0x42, 0x50, ..] => "image/webp",
+                _ => "",
+            };
+            return data.Length is > 0 and <= MaxImageBytes && type.Length > 0 ? new AssistantImage(data, type) : null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or CrmFailure && !ct.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 
     /// <summary>Manda texto ao cliente pela tela de conversa do CRM (sai na linha dele, em nome do usuário da IA).</summary>
