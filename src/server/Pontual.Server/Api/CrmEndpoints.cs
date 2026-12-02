@@ -167,8 +167,16 @@ public static class CrmEndpoints
             LastEventId = lastClient.Id, Attendant = attendant ?? "", CreatedAt = now, UpdatedAt = now, Status = CrmReplyStatus.Pending,
         };
 
+        // Cliente que só confirmou ("ok", "obrigado", figurinha) sem pergunta da Pontual pendente: não ganha resposta, e a IA nem é chamada.
+        var clientTexts = lines.Skip(lastTeam + 1).Where(l => l.Author == CrmAuthor.Client).Select(l => l.Text).ToList();
         var apiKey = await AssistantSecrets.ReadKeyAsync(db, configuration, ct);
-        if (apiKey is null)
+        if (CrmLost.OnlyAcknowledged(clientTexts, lastTeam >= 0 ? lines[lastTeam].Text : "") is { Length: > 0 } onlyAck)
+        {
+            reply.Decision = CrmAgent.None;
+            reply.Status = CrmReplyStatus.Skipped;
+            reply.Reason = onlyAck;
+        }
+        else if (apiKey is null)
         {
             reply.Status = CrmReplyStatus.Failed;
             reply.Error = "A IA está sem chave: cadastre em Central do TI → Assistente. Você pode escrever a resposta à mão e enviar.";

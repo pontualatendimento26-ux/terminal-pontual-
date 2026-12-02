@@ -231,6 +231,31 @@ public sealed class CrmTests
     }
 
     [Fact]
+    public async Task Cliente_que_so_mandou_ok_nao_ganha_resposta()
+    {
+        var (app, model, _, owner, webhook) = await SetupAsync();
+        using var _app = app;
+        var anonymous = app.CreateClient();
+
+        // Só confirmou: nada para aprovar, e a IA nem é chamada.
+        await anonymous.PostAsJsonAsync(webhook, Aviso("90", "Ok"));
+        await anonymous.PostAsJsonAsync(webhook, Aviso("90", "obrigado 👍"));
+        await WriteAsync(app, "90");
+        Assert.Empty(model.Requests);
+        Assert.Empty((await owner.GetAsync("/api/v1/neural/crm").Json()).GetProperty("pending").EnumerateArray());
+
+        // Com pergunta, a IA lê.
+        await anonymous.PostAsJsonAsync(webhook, Aviso("90", "Ok, e quanto fica a parcela?"));
+        model.Decisions.Enqueue(Decide("humano", "Vou verificar e te retorno por aqui."));
+        await WriteAsync(app, "90");
+        Assert.Single(model.Requests);
+
+        Assert.Equal("", CrmLost.OnlyAcknowledged(["Ok"], "Posso simular para o senhor?"));
+        Assert.Equal("", CrmLost.OnlyAcknowledged(["[audio]"], "Vou verificar"));
+        Assert.StartsWith(CrmLost.AckReason, CrmLost.OnlyAcknowledged(["Ok", "Obrigada!"], "Vou verificar e te retorno"));
+    }
+
+    [Fact]
     public async Task Resposta_fica_na_atendente_do_cliente_e_a_aprovada_vira_exemplo()
     {
         var (app, model, _, owner, webhook) = await SetupAsync();
@@ -430,12 +455,11 @@ public sealed class CrmTests
         crm.History["5561000000001@c.us|Kamila_4"] = [Msg("W2", tresDias, false, "ok")];
 
         model.Decisions.Enqueue(Decide("responder", "Oii Lucinea! Desculpa a demora 😊 Me manda seu CPF que eu simulo pra você?"));
-        model.Decisions.Enqueue(Decide("nada", "", "só agradeceu"));
         var scan = await (await owner.PostAsync("/api/v1/neural/crm/lost/scan", null)).Json();
         Assert.Equal(1, scan.GetProperty("created").GetInt32());
 
-        // A IA leu só os dois de 3 dias, no funil 4; soube que a dona é a Kamila e viu o jeito dela na conversa.
-        Assert.Equal(2, model.Requests.Count);
+        // A IA leu só a de 3 dias com pedido, no funil 4 (quem só mandou "ok" sai sem IA); soube que a dona é a Kamila e viu o jeito dela.
+        Assert.Single(model.Requests);
         Assert.Contains("<atendente>Kamila Oliveira Borges</atendente>", model.Requests[0].Input);
         Assert.Contains("(Kamila Oliveira Borges) Oii Lucinea", model.Requests[0].Input);
         Assert.DoesNotContain("automação", model.Requests[0].Input);
@@ -446,7 +470,7 @@ public sealed class CrmTests
 
         // Buscar de novo não lê as mesmas conversas outra vez.
         await owner.PostAsync("/api/v1/neural/crm/lost/scan", null);
-        Assert.Equal(2, model.Requests.Count);
+        Assert.Single(model.Requests);
 
         // Aprovado: sai pela tela de conversa do CRM, na linha do cliente, e ele ganha a etiqueta.
         var id = pending.GetProperty("id").GetString();
@@ -470,14 +494,15 @@ public sealed class CrmTests
         void Conversa(string phone, string equipe, string cliente, string wpp) => crm.History[$"{phone}@c.us|Kamila_4"] =
             [Msg("E" + wpp, quando.AddHours(-1), true, equipe, "Kamila Oliveira Borges"), Msg(wpp, quando, false, cliente)];
 
-        crm.Chats = [Chat("551", "W1"), Chat("552", "W2"), Chat("553", "W3"), Chat("554", "W4"), Chat("555", "W5")];
+        crm.Chats = [Chat("551", "W1"), Chat("552", "W2"), Chat("553", "W3"), Chat("554", "W4"), Chat("555", "W5"), Chat("557", "W7")];
         Conversa("551", "sem possibilidade no momento", "Tá certo. Obrigado 🙏", "W1"); // a atendente encerrou
         Conversa("552", "Assinou?", "Ok", "W2"); // Ganho no CRM
         crm.Stages["552"] = "Ganho";
         Conversa("553", "sem possibilidade no momento", "Mas por quê?", "W3"); // perguntou: ainda espera resposta
         Conversa("554", "Seu contrato foi pago", "Bom dia, quero fazer outro", "W4"); // Perdido, mas voltou com pedido novo
         crm.Stages["554"] = "Perdido";
-        Conversa("555", "Qual banco?", "Ok", "W5"); // a Pontual perguntou: não encerrou
+        Conversa("555", "Qual banco?", "Ok", "W5"); // a Pontual perguntou: o "Ok" é um sim, a IA lê
+        Conversa("557", "Vou verificar e te retorno por aqui", "Ok", "W7"); // caso aberto, mas o cliente só confirmou: sem resposta
 
         model.Decisions.Enqueue(Decide("responder", "Oii! Desculpa a demora."));
         model.Decisions.Enqueue(Decide("responder", "Oii! Claro."));
@@ -487,7 +512,8 @@ public sealed class CrmTests
         // A IA só leu os três que não estavam finalizados, e soube a etapa de quem voltou.
         Assert.Equal(2, scan.GetProperty("created").GetInt32());
         Assert.Equal(3, model.Requests.Count);
-        Assert.Contains("2 já finalizado(s)", scan.GetProperty("message").GetString());
+        Assert.Contains("3 já finalizado(s)", scan.GetProperty("message").GetString());
+        Assert.DoesNotContain(model.Requests, r => r.Input.Contains("Vou verificar e te retorno por aqui"));
         Assert.Contains(model.Requests, r => r.Input.Contains("<situacao_no_crm>Perdido</situacao_no_crm>"));
 
         // "Já foi finalizado" não envia nada, sai da fila e vira exemplo na próxima leitura.

@@ -124,6 +124,44 @@ public sealed class RhAiTests
     }
 
     [Fact]
+    public async Task Gera_alternativas_incorretas_sem_repetir_a_correta_nem_as_que_existem()
+    {
+        var model = new Scripted();
+        using var app = new TestApp { AssistantModel = model };
+        var (owner, rh, _) = await StartAsync(app);
+
+        // A IA repete a correta e uma existente (com outra caixa e ponto final): as duas saem; uma nova e uma com CPF ficam.
+        model.Reply = (_, _) => Task.FromResult("""
+            {"incorretas":["O contrato muda de banco e a parcela pode aumentar.","a parcela não pode aumentar.","O contrato continua no mesmo banco, só muda a taxa","Pedir o CPF 529.982.247-25 e encerrar."]}
+            """);
+        var result = await rh.PostAsJsonAsync("/api/v1/rh/questions/distractors", new
+        {
+            statement = "O que muda na portabilidade?",
+            correct = "O contrato muda de banco e a parcela não pode aumentar",
+            incorrect = new[] { "A parcela não pode aumentar" },
+            theme = "Produtos",
+            count = 3,
+        }).Json();
+
+        Assert.Equal("rh-analise/1", result.GetProperty("contract").GetString());
+        var alternatives = result.GetProperty("alternatives").EnumerateArray().Select(a => a.GetString()).ToList();
+        Assert.Equal(["O contrato muda de banco e a parcela pode aumentar.", "O contrato continua no mesmo banco, só muda a taxa", "Pedir o CPF [CPF] e encerrar."], alternatives);
+        Assert.Contains("Portabilidade", result.GetProperty("sources").EnumerateArray().Select(t => t.GetString()));
+        var sent = Assert.Single(model.Requests);
+        Assert.Contains(Knowledge, sent.Input);
+        Assert.Contains("- A parcela não pode aumentar", sent.Input);
+        Assert.DoesNotContain("segredo-ficticio", sent.Input);
+        Assert.Contains("alternativas incorretas para uma questão", (await owner.GetAsync("/api/v1/audit").Json()).GetRawText());
+
+        // Dados inválidos: 400 sem chamar a IA. Só repetições: 502.
+        Assert.Equal(HttpStatusCode.BadRequest, (await rh.PostAsJsonAsync("/api/v1/rh/questions/distractors", new { statement = "p?" })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await rh.PostAsJsonAsync("/api/v1/rh/questions/distractors", new { statement = "p?", correct = "c", count = 6 })).StatusCode);
+        Assert.Single(model.Requests);
+        model.Reply = (_, _) => Task.FromResult("""{"incorretas":["C."]}""");
+        Assert.Equal(HttpStatusCode.BadGateway, (await rh.PostAsJsonAsync("/api/v1/rh/questions/distractors", new { statement = "p?", correct = "c" })).StatusCode);
+    }
+
+    [Fact]
     public async Task Erros_da_IA_e_dados_invalidos_viram_resposta_clara()
     {
         var model = new Scripted();

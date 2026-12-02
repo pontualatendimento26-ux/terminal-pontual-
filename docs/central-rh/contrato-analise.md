@@ -531,6 +531,43 @@ A IA não lê nenhuma conversa de cliente para isso, então nenhuma persona é
 rastreável a uma pessoa. A Central não guarda as personas: quem grava é a
 Central de RH, no schema dela.
 
+### `POST /rh/questions/distractors`
+
+Alternativas incorretas para uma questão de múltipla escolha (o botão
+"Gerar incorretas com IA" da Central de RH).
+
+```json
+{
+  "statement": "O que muda na portabilidade?",
+  "correct": "O contrato muda de banco e a parcela não pode aumentar.",
+  "incorrect": ["A parcela pode aumentar se a taxa for menor."],
+  "theme": "Produtos",
+  "count": 3
+}
+```
+
+```json
+{
+  "contract": "rh-analise/1",
+  "alternatives": ["O contrato continua no mesmo banco, só muda a taxa.", "…"],
+  "sources": ["Portabilidade"]
+}
+```
+
+| Campo | Sentido |
+|---|---|
+| `statement` | Enunciado, obrigatório, até 4.000 caracteres. |
+| `correct` | A alternativa correta, obrigatória, até 1.000 caracteres. |
+| `incorrect` | As incorretas que já existem (opcional), para não repetir. Até 8, de 1.000 caracteres (a questão tem no máximo 10 alternativas). |
+| `theme` | Tema da questão (opcional), só para dar contexto. |
+| `count` | Quantas pedir, de 1 a 5 (padrão 3). A resposta pode trazer menos. |
+| `sources` | Títulos da base consultados para saber o que é certo e errado. Vazio se a base não cobre o assunto. |
+
+É só sugestão: a Central Neural não grava nada. O RH revisa, edita e salva
+pela rota normal (`PUT /rh/questions/{id}`). A resposta nunca repete a
+correta nem uma incorreta que já existe (ignora maiúsculas e ponto final).
+Sem nenhuma alternativa aproveitável, responde `502`.
+
 ## Erros
 
 Todo erro vem como `{ "error": "mensagem em português" }`.

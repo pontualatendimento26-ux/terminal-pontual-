@@ -43,6 +43,9 @@ function desenharAprovar() {
     daFila = [...naFila.filter((r) => r.situacao === E.aprovarSituacao),
       ...situacoes.filter((s) => s.decision === E.aprovarSituacao && !comFila.has(s.chatId)).map((s) => ({ ...s, situacao: s.decision, soLeitura: true }))];
   }
+  E.aprovarBusca ??= '';
+  const totalAntesDaBusca = daFila.length;
+  if (E.aprovarBusca.trim()) daFila = daFila.filter((r) => casaBusca(r, E.aprovarBusca));
   const grupos = new Map();
   for (const r of daFila) { const n = nomeDe(r); if (!grupos.has(n)) grupos.set(n, []); grupos.get(n).push(r); }
   const nomes = [...grupos.keys()].sort((a, b) => (a === SEM_ATENDENTE) - (b === SEM_ATENDENTE) || grupos.get(b).length - grupos.get(a).length || a.localeCompare(b));
@@ -62,16 +65,48 @@ function desenharAprovar() {
 
   const mostrar = E.aprovarFiltro ? [E.aprovarFiltro] : nomes;
   const lista = mostrar.flatMap((n) => grupos.get(n));
-  $('v-aprovar').replaceChildren(
+  // replaceChildren escreveria "null" na tela: só entram as partes que existem.
+  $('v-aprovar').replaceChildren(...[
     numeros,
     c.enabled ? null : el('p', { className: 'aviso', textContent: 'A IA está desligada para o CRM. Ligue em Clientes do CRM para ela voltar a escrever.' }),
     segmentoTipo(c.pending),
     segmentoSituacao(c, naFila, situacoes),
+    campoBuscaAprovar(daFila.length, totalAntesDaBusca),
     el('div', { className: 'apr-layout' },
       el('div', { className: 'apr-lateral' }, cartaoAtendentes(c, nomes, grupos, aprendeu), cartaoPerdidos(c), cartaoEtiquetas(c), cartaoComoFunciona()),
       carrosselConversas(lista, E.aprovarFiltro || 'Todas as atendentes', aprendeu.get(E.aprovarFiltro),
-        E.aprovarSituacao ? { vazio: [`Nenhum cliente em "${E.aprovarSituacao.toLowerCase()}"`, 'A situação vem das etiquetas: clique em "Etiquetar clientes" para a IA ler as conversas.'] }
-          : E.aprovarTipo ? { vazio: VAZIO_TIPO[E.aprovarTipo] } : {})));
+        E.aprovarBusca.trim() ? { vazio: [`Nenhum cliente encontrado para "${E.aprovarBusca.trim()}"`, 'Confira o nome ou o telefone, ou troque os filtros de cima (tipo e situação).'] }
+          : E.aprovarSituacao ? { vazio: [`Nenhum cliente em "${E.aprovarSituacao.toLowerCase()}"`, 'A situação vem das etiquetas: clique em "Etiquetar clientes" para a IA ler as conversas.'] }
+          : E.aprovarTipo ? { vazio: VAZIO_TIPO[E.aprovarTipo] } : {})),
+  ].filter(Boolean));
+}
+
+// Busca de clientes na fila: nome, telefone (só os números, com ou sem DDD/55), atendente ou o que o cliente
+// escreveu. Sem acento e sem diferença de maiúscula. Vale junto com os filtros de tipo e situação.
+function casaBusca(r, busca) {
+  const termo = semAcento(busca).trim(), numeros = busca.replace(/\D/g, '');
+  if (numeros.length >= 4 && texto(r.phone).replace(/\D/g, '').includes(numeros)) return true;
+  const onde = semAcento([r.contact, r.phone, r.attendant, r.incoming].map(texto).join(' '));
+  return termo.split(/\s+/).every((p) => onde.includes(p));
+}
+
+function campoBuscaAprovar(achados, total) {
+  const campo = el('input', { type: 'search', id: 'apr-busca', className: 'campo', value: E.aprovarBusca, placeholder: 'Pesquisar cliente: nome, telefone ou atendente', 'aria-label': 'Pesquisar cliente na fila', autocomplete: 'off' });
+  // Redesenha um instante depois da última tecla e devolve o cursor ao campo novo (o redesenho troca o campo).
+  campo.oninput = () => {
+    E.aprovarBusca = campo.value;
+    clearTimeout(E.aprovarBuscaEspera);
+    E.aprovarBuscaEspera = setTimeout(() => {
+      const pos = campo.selectionStart;
+      E.aprovarFiltro = ''; E.carrosselId = null; desenharAprovar();
+      const novo = $('apr-busca'); if (novo) { novo.focus(); try { novo.setSelectionRange(pos, pos); } catch { /* sem cursor */ } }
+    }, 250);
+  };
+  campo.onkeydown = (e) => { if (e.key === 'Escape' && campo.value) { e.preventDefault(); campo.value = ''; campo.oninput(); } };
+  const buscando = E.aprovarBusca.trim();
+  return el('div', { className: 'apr-busca', role: 'search' },
+    ic('lupa', 16), campo,
+    buscando ? el('small', { 'aria-live': 'polite', textContent: `${plural(achados, 'cliente encontrado', 'clientes encontrados')} de ${mil(total)}` }) : null);
 }
 
 // Botões da situação do cliente, com a quantidade de cada uma (na fila + só para leitura).
@@ -131,7 +166,9 @@ function carrosselConversas(lista, titulo, aprendido, opcoes = {}) {
       // A animação parou antes do destino (aba em segundo plano, por exemplo): termina o caminho de uma vez.
       if (destino !== null && Math.abs(caixa.scrollTop - destinoTopo) > 2 && caixa.scrollTop + caixa.clientHeight < caixa.scrollHeight - 2) { caixa.scrollTo({ top: destinoTopo, behavior: 'instant' }); return; }
       destino = null; caixa.style.scrollSnapType = ''; pintar();
-      E[chave] = lista[atual()]?.id ?? null; /* guarda a conversa, não os pixels: o redesenho volta para ela */
+      // Guarda a conversa e quanto a pessoa já desceu dentro dela: o redesenho de 10 s volta para o mesmo ponto da leitura.
+      const i = atual(), m = cartoes()[i];
+      E[chave] = lista[i]?.id ?? null; E[chave + 'Desvio'] = m ? Math.max(0, caixa.scrollTop - (m.offsetTop - 12)) : 0;
     }, 160); if (destino === null) pintar(); }, { passive: true });
   // A pessoa mexeu (roda, dedo, barra): a animação das setas deixa de valer e nada a puxa de volta.
   for (const ev of ['wheel', 'touchstart', 'pointerdown']) caixa.addEventListener(ev, () => { destino = null; caixa.style.scrollSnapType = ''; }, { passive: true });
@@ -149,7 +186,8 @@ function carrosselConversas(lista, titulo, aprendido, opcoes = {}) {
     caixa.style.height = `${alto}px`;
     const i = Math.max(0, lista.findIndex((r) => r.id === E[chave])), c = cartoes();
     restaurando = true; caixa.style.scrollBehavior = 'auto'; caixa.style.scrollSnapType = 'none';
-    caixa.scrollTop = c[i] ? c[i].offsetTop - 12 : 0;
+    const desvio = c[i] && lista[i]?.id === E[chave] ? Math.min(E[chave + 'Desvio'] || 0, c[i].offsetHeight) : 0;
+    caixa.scrollTop = c[i] ? c[i].offsetTop - 12 + desvio : 0;
     requestAnimationFrame(() => { caixa.style.scrollBehavior = ''; caixa.style.scrollSnapType = ''; restaurando = false; pintar(); });
   });
   return bloco;

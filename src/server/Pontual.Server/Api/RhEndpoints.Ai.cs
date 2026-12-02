@@ -23,6 +23,35 @@ public static partial class RhEndpoints
 
     private sealed record PersonasBody(int? Count, int? Difficulty, List<string>? Avoid);
 
+    private sealed record DistractorsBody(string? Statement, string? Correct, List<string>? Incorrect, string? Theme, int? Count);
+
+    private const int MaxDistractors = 5;
+
+    /// <summary>Alternativas incorretas para uma questão do banco: só sugestão; quem grava é a Central de RH, depois que o RH aprova.</summary>
+    private static async Task<IResult> DistractorsAsync(HttpContext context, IRhAi ai, PontualDb db, AuditWriter audit, CancellationToken ct)
+    {
+        var caller = Caller(context);
+        var body = await context.ReadBodyAsync<DistractorsBody>();
+        var count = body.Count ?? 3;
+        if (count is < 1 or > MaxDistractors)
+        {
+            throw ApiError.BadRequest($"Peça de 1 a {MaxDistractors} alternativas por chamada.");
+        }
+
+        var existing = body.Incorrect ?? [];
+        if (existing.Count >= MaxAlternatives - 1)
+        {
+            throw ApiError.BadRequest($"A questão já tem o máximo de alternativas ({MaxAlternatives}, contando a correta).");
+        }
+
+        var result = await ai.DistractorsAsync(
+            Required(body.Statement, MaxStatement, "statement"), Required(body.Correct, MaxAlternative, "correct"),
+            [.. existing.Where(a => !string.IsNullOrWhiteSpace(a)).Select(a => Required(a, MaxAlternative, "incorrect"))],
+            Input.Truncated(body.Theme, 100), count, ct);
+        await audit.SaveAsync(db, caller.Audit("rh.ai.distractors", $"{caller.Name} pediu à IA {result.Alternatives.Count} alternativas incorretas para uma questão"), cancellationToken: ct);
+        return Results.Ok(new { contract = RhCentral.Contract, alternatives = result.Alternatives, sources = result.Sources });
+    }
+
     private sealed record KeyBody(string? Name);
 
     private static string Required(string? value, int max, string name)

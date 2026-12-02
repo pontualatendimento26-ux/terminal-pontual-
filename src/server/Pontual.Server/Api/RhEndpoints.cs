@@ -33,6 +33,7 @@ public static partial class RhEndpoints
         api.MapPost("/rh/knowledge/check", CheckAsync).Rh().RequireRateLimiting(AiRateLimit);
         api.MapPost("/rh/client/reaction", ReactionAsync).Rh().RequireRateLimiting(AiRateLimit);
         api.MapPost("/rh/personas/generate", PersonasAsync).Rh().RequireRateLimiting(AiRateLimit);
+        api.MapPost("/rh/questions/distractors", DistractorsAsync).Rh().RequireRateLimiting(AiRateLimit);
 
         // O banco de questões do Agente RH: a única coisa que a Central de RH escreve na Central Neural.
         api.MapGet("/rh/questions", QuestionsAsync).Rh();

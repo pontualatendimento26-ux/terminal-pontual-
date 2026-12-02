@@ -484,6 +484,36 @@ public static partial class DbInitializer
             bumpConfig: true);
     }
 
+    /// <summary>
+    /// No boot do Windows o Postgres pode ainda estar subindo quando a Central liga (02/12/2026 ela caiu por isso e não voltou).
+    /// Espera o banco aceitar conexão por até 5 minutos antes de seguir.
+    /// </summary>
+    private static async Task WaitForPostgresAsync(PontualDb db, ILogger logger)
+    {
+        var until = DateTime.UtcNow.AddMinutes(5);
+        while (true)
+        {
+            try
+            {
+                if (await db.Database.CanConnectAsync())
+                {
+                    return;
+                }
+            }
+            catch (Exception ex) when (DateTime.UtcNow < until)
+            {
+                logger.LogWarning("O Postgres ainda não respondeu ({Message}). Tentando de novo em 5 segundos.", ex.Message);
+            }
+
+            if (DateTime.UtcNow >= until)
+            {
+                return; // Segue e deixa o erro real aparecer.
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(5));
+        }
+    }
+
     public static async Task InitializeAsync(IServiceProvider services)
     {
         await using var scope = services.CreateAsyncScope();
@@ -494,6 +524,8 @@ public static partial class DbInitializer
 
         if (db.Database.IsNpgsql())
         {
+            await WaitForPostgresAsync(db, scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Pontual.Postgres"));
+
             // Primeira vez no Postgres: copia tudo do pontual.db antigo (que fica guardado como estava).
             await SqliteImport.RunIfNeededAsync(db, DataFolder.SqlitePath(configuration),
                 scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Pontual.Postgres"));
