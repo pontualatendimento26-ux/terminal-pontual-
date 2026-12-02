@@ -36,6 +36,7 @@ public sealed class PontualDb(DbContextOptions<PontualDb> options) : DbContext(o
     public DbSet<CrmOutcome> CrmOutcomes => Set<CrmOutcome>();
     public DbSet<RhQuestion> RhQuestions => Set<RhQuestion>();
     public DbSet<RhClientPersona> RhPersonas => Set<RhClientPersona>();
+    public DbSet<RhPersonaVersion> RhPersonaVersions => Set<RhPersonaVersion>();
     public DbSet<WhatsAppCapture> WhatsAppCaptures => Set<WhatsAppCapture>();
     public DbSet<CoverageReply> CoverageReplies => Set<CoverageReply>();
     public DbSet<ScreenRecording> ScreenRecordings => Set<ScreenRecording>();
@@ -142,6 +143,11 @@ public sealed class PontualDb(DbContextOptions<PontualDb> options) : DbContext(o
         });
 
         modelBuilder.Entity<RhApiKey>(e => e.HasIndex(k => k.KeyHash).IsUnique());
+        modelBuilder.Entity<RhPersonaVersion>(e =>
+        {
+            e.HasKey(v => v.Number);
+            e.Property(v => v.Number).ValueGeneratedNever();
+        });
         modelBuilder.Entity<RhToken>(e =>
         {
             e.HasIndex(t => t.TokenHash).IsUnique();

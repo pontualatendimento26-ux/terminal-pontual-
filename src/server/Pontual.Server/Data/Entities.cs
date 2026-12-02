@@ -308,6 +308,11 @@ public sealed class TextSetting
     public const string RhRequireToken = "rh.requireToken";
     /// <summary>IPs de onde a chave e os tokens da Central de RH são aceitos, separados por vírgula; vazio = qualquer um.</summary>
     public const string RhAllowedIps = "rh.allowedIps";
+    /// <summary>
+    /// As etapas do funil do CRM que contam como "fechou" para o Agente RH, separadas por vírgula. Vazio = o padrão de
+    /// <c>CrmOutcomes.DefaultWonStages</c>.
+    /// </summary>
+    public const string RhWonStages = "rh.wonStages";
     public const string AssistantModel = "assistant.model";
     /// <summary>Orientações gerais da Pontual, válidas para todas as atendentes.</summary>
     public const string AssistantInstructions = "assistant.instructions";
@@ -654,6 +659,62 @@ public sealed class RhClientPersona
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public string UpdatedBy { get; set; } = "";
+}
+
+/// <summary>
+/// Uma versão da persona "atendente ideal" por competências (tarefas P6 e P7). Nasce do motor de persona
+/// (<see cref="RhPersonaOrigin.Build"/>) ou da recalibração com as decisões do RH (<see cref="RhPersonaOrigin.Recalibration"/>).
+/// Nunca é apagada nem alterada depois de pronta: toda nota do RH aponta o <see cref="Number"/> que a produziu.
+/// Fica na Central Neural (schema padrão); a Central de RH copia para <c>rh.persona_versoes</c>.
+/// </summary>
+public sealed class RhPersonaVersion
+{
+    /// <summary>1, 2, 3… na ordem em que foram pedidas.</summary>
+    public int Number { get; set; }
+    /// <summary><see cref="RhPersonaStatus"/>.</summary>
+    public string Status { get; set; } = RhPersonaStatus.Building;
+    /// <summary><see cref="RhPersonaOrigin"/>.</summary>
+    public string Origin { get; set; } = RhPersonaOrigin.Build;
+    /// <summary>A versão comparada na diferença (a vigente quando esta foi pedida, ou a recalibrada).</summary>
+    public int? PreviousNumber { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public string CreatedBy { get; set; } = "";
+    public DateTime? FinishedAt { get; set; }
+    /// <summary>Período dos atendimentos lidos, aaaa-mm-dd (dias de Brasília); vazio na recalibração.</summary>
+    public string PeriodFrom { get; set; } = "";
+    public string PeriodTo { get; set; } = "";
+    /// <summary>A versão do manual de comportamento considerada (<see cref="ManualVersion.Id"/>).</summary>
+    public int? ManualVersion { get; set; }
+    /// <summary>Quais atendimentos entraram e como foram contados, em JSON.</summary>
+    public string BaseJson { get; set; } = "{}";
+    /// <summary>As competências: código, nome, descrição, peso, âncoras, evidências e contagem, em JSON.</summary>
+    public string CompetencesJson { get; set; } = "[]";
+    /// <summary>O manual pede e não aparece nos atendimentos que fecharam.</summary>
+    public string DivergencesJson { get; set; } = "[]";
+    /// <summary>Aparece nos que fecharam e o manual não menciona.</summary>
+    public string NewCandidatesJson { get; set; } = "[]";
+    /// <summary>O que mudou em relação a <see cref="PreviousNumber"/>.</summary>
+    public string DiffJson { get; set; } = "{}";
+    /// <summary>Avisos do motor ou o relatório da recalibração, em JSON.</summary>
+    public string ReportJson { get; set; } = "{}";
+    public string Error { get; set; } = "";
+    /// <summary>A versão vigente: a que vale quando a Central de RH não diz qual usar. Só uma por vez.</summary>
+    public bool Active { get; set; }
+    public DateTime? ActivatedAt { get; set; }
+    public string ActivatedBy { get; set; } = "";
+}
+
+public static class RhPersonaStatus
+{
+    public const string Building = "building";
+    public const string Ready = "ready";
+    public const string Failed = "failed";
+}
+
+public static class RhPersonaOrigin
+{
+    public const string Build = "build";
+    public const string Recalibration = "recalibration";
 }
 
 public static class RhClientPersonaStatus

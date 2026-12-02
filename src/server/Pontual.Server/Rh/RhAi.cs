@@ -50,7 +50,7 @@ public sealed class RhAi(PontualDb db, IAssistantModel model, IConfiguration con
     private const int KnowledgeChars = 40_000;
     private const int KnowledgeItems = 8;
 
-    private const string Company =
+    internal const string Company =
         "A Pontual Consig é um correspondente bancário de crédito consignado: as atendentes atendem clientes pelo WhatsApp (aposentados e pensionistas do INSS, servidores públicos) e trabalham com consignado novo, refinanciamento, portabilidade e cartão consignado.";
 
     private const string CheckInstructions =
@@ -159,7 +159,7 @@ public sealed class RhAi(PontualDb db, IAssistantModel model, IConfiguration con
             },
         });
 
-    private static Dictionary<string, JsonElement> Schema(string[] required, object properties) => new()
+    internal static Dictionary<string, JsonElement> Schema(string[] required, object properties) => new()
     {
         ["type"] = JsonSerializer.SerializeToElement("object"),
         ["additionalProperties"] = JsonSerializer.SerializeToElement(false),
@@ -172,7 +172,7 @@ public sealed class RhAi(PontualDb db, IAssistantModel model, IConfiguration con
         db.AssistantScripts.AsNoTracking().Where(s => s.Enabled && !s.StaffOnly && s.Content != "");
 
     /// <summary>Os trechos da base que tratam do assunto, prontos para a IA, e os títulos de onde saíram.</summary>
-    private async Task<(string Text, List<string> Titles)> KnowledgeAsync(string query, CancellationToken ct)
+    internal async Task<(string Text, List<string> Titles)> KnowledgeAsync(string query, CancellationToken ct)
     {
         var hits = KnowledgeText.Search(await Knowledge().ToListAsync(ct), query, KnowledgeItems, 200);
         var text = new StringBuilder();
@@ -195,7 +195,7 @@ public sealed class RhAi(PontualDb db, IAssistantModel model, IConfiguration con
     /// <summary>
     /// Uma chamada à IA com prazo. Sem chave: 409. Passou do prazo: 504. A IA falhou ou devolveu outro formato: 502.
     /// </summary>
-    private async Task<JsonElement> AskAsync(string instructions, string input, Dictionary<string, JsonElement> schema, CancellationToken ct)
+    internal async Task<JsonElement> AskAsync(string instructions, string input, Dictionary<string, JsonElement> schema, CancellationToken ct)
     {
         var apiKey = await AssistantSecrets.ReadKeyAsync(db, configuration, ct)
             ?? throw ApiError.Conflict("A Central ainda não tem a chave da IA cadastrada.");
@@ -224,13 +224,13 @@ public sealed class RhAi(PontualDb db, IAssistantModel model, IConfiguration con
         }
     }
 
-    private static ApiError BadFormat() => new(StatusCodes.Status502BadGateway, "A IA devolveu uma resposta em formato inesperado. Tente de novo.");
+    internal static ApiError BadFormat() => new(StatusCodes.Status502BadGateway, "A IA devolveu uma resposta em formato inesperado. Tente de novo.");
 
-    private static string Text(JsonElement element, string name) =>
+    internal static string Text(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
             ? Anonymizer.Clean(value.GetString() ?? "").Trim() : "";
 
-    private static List<string> List(JsonElement element, string name) =>
+    internal static List<string> List(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array
             ? [.. value.EnumerateArray().Where(v => v.ValueKind == JsonValueKind.String).Select(v => Anonymizer.Clean(v.GetString() ?? "").Trim()).Where(v => v.Length > 0)]
             : [];

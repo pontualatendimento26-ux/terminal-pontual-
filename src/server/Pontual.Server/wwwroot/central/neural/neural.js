@@ -768,6 +768,8 @@ async function gavetaAgenteRh() {
   let q = null, v = null;
   try { q = await api('GET', '/rh/questions'); } catch { /* a seção avisa */ }
   try { v = await api('GET', '/rh/vault'); } catch { /* a seção avisa */ }
+  let pv = null, jobs = null;
+  try { pv = await api('GET', '/rh/persona/versions'); jobs = await api('GET', '/rh/persona/jobs'); } catch { /* a seção avisa */ }
   if (E.gaveta !== 'rh') return;
   const TIPO_QUESTAO = { multiple_choice: 'Múltipla escolha', written: 'Escrita' };
   const abrirQuestao = (x) => {
@@ -799,6 +801,17 @@ async function gavetaAgenteRh() {
       l.style.cursor = 'pointer'; l.onclick = () => verNoMapa(`p:${p.id}`);
       return l;
     })) : el('p', { className: 'nota', textContent: 'Nenhuma persona recebida ainda.' }));
+  const persona = secaoPersonaRh(pv, jobs);
+  const vigente = Boolean(pv && pv.versions.some((x) => x.active));
+  const faltam = jobs ? jobs.personasMissing.easy + jobs.personasMissing.medium + jobs.personasMissing.hard : 0;
+  const gerar = botao(faltam === 50 ? 'Gerar as 50 personas' : `Gerar as ${faltam} que faltam`, 'mais', 'btn mini');
+  gerar.hidden = !jobs || faltam === 0 || jobs.seed.running;
+  gerar.title = 'A IA cria perfis fictícios de cliente (15 fáceis, 20 médias, 15 difíceis). Nascem propostas: a operação aprova na Central de RH. Gasta saldo da IA (cerca de 6 chamadas).';
+  gerar.onclick = async () => {
+    if (!(await confirmar({ titulo: `Gerar ${faltam} personas de cliente?`, texto: 'A IA cria perfis FICTÍCIOS de cliente para a simulação, a partir dos assuntos dos atendimentos e dos títulos da base (nunca de um cliente real). Todas nascem propostas e só entram em sorteio depois que a operação aprovar na Central de RH. Leva alguns minutos e gasta saldo da IA.', botao: 'Gerar' }))) return;
+    if (await agir(gerar, () => api('POST', '/rh/personas/seed'), 'Geração começou. Acompanhe nesta gaveta.')) gavetaAgenteRh();
+  };
+  const geracao = jobs && (jobs.seed.running || jobs.seed.error) ? el('p', { className: jobs.seed.error ? 'erro' : 'nota', textContent: jobs.seed.error ? `A última geração falhou: ${jobs.seed.error}` : jobs.seed.progress }) : null;
   const ver = botao('Abrir a atendente ideal', 'abrir', 'btn mini'); ver.onclick = () => verNoMapa('a:ideal');
   const caso = botao('Ver um caso anônimo', 'abrir'); caso.disabled = !r || !r.cases; caso.title = 'Abre o atendimento mais recente como o agente o recebe: sem nome, CPF, telefone nem contrato.';
   caso.onclick = () => agir(caso, async () => {
@@ -820,18 +833,87 @@ async function gavetaAgenteRh() {
       el('p', { className: 'nota', textContent: 'Os casos são as conversas do CRM dos últimos 30 dias e chegam ao agente sem nome, CPF, telefone nem número de contrato. Conhecimento marcado como "só para atendentes" (logins e senhas) não passa.' }))
       : el('p', { className: 'erro', textContent: `A ligação com a IA Pontual não respondeu: ${erro}` }),
     el('div', { className: 'botoes' }, ver, caso),
+    persona,
     questoes,
-    personas,
+    personas, el('div', { className: 'botoes' }, gerar), geracao,
     secaoCofre(v),
     secao('O que ele tem', el('div', { className: 'lista-simples' },
       linha('Ligação com a Central (api)', r ? 'Funcionando' : 'Sem resposta', r ? 'active' : 'error'),
       linha('Atendente ideal (soma dos pontos fortes)', pronta ? 'Pronta' : 'Aguardando perfis', pronta ? 'active' : 'pending'),
-      linha('Persona por competências, com versões', 'A construir', 'disabled'),
-      linha('Roteiro de entrevista', 'A construir', 'disabled'),
-      linha('Teste situacional e simulação', 'A construir', 'disabled'),
-      linha('Nota final e decisão do RH', 'A construir', 'disabled'),
+      linha('Persona por competências, com versões', vigente ? 'Vigente' : pv && pv.versions.length ? 'Sem versão vigente' : 'Nenhuma versão ainda', vigente ? 'active' : 'pending'),
+      linha('Avaliadores das fases 1, 2 e 3', vigente ? 'Prontos' : 'Esperam a persona vigente', vigente ? 'active' : 'pending'),
+      linha('Personas de cliente (50)', `${mil(lp.length)} recebidas`, lp.length >= 50 ? 'active' : 'pending'),
+      linha('Recalibração com as decisões do RH', 'Depois do piloto', 'pending'),
+      linha('Roteiro, simulador, nota final e decisão', 'Na Central de RH (Erick)', 'disabled'),
       linha('Mapa de forças e lacunas da equipe', 'A construir', 'disabled'))),
     el('p', { className: 'nota', textContent: 'Este círculo só aparece para o superadministrador.' }));
+}
+
+// ------------------------------------------------- persona por competências (P6, P7)
+const PERSONA_VERSAO = { building: ['pending', 'Em construção'], ready: ['active', 'Pronta'], failed: ['error', 'Falhou'] };
+function textoPersona(x) {
+  const pct = (n) => `${Math.round(n)}%`;
+  const est = (s) => (s ? ` (fecharam ${pct(s.wonRate)}, perdidos ${pct(s.lostRate)})` : '');
+  const linhas = [x.basis?.description || '', ...(x.report?.warnings || []).map((w) => `Aviso: ${w}`), '', 'COMPETÊNCIAS'];
+  for (const c of x.competences) {
+    linhas.push(`• ${c.name} [${c.code}], peso ${c.weight}${est(c.stats)}`, `  ${c.description}`);
+    for (const k of ['1', '2', '3', '4', '5']) linhas.push(`  ${k}: ${c.anchors?.[k] || ''}`);
+    for (const e of c.evidence || []) linhas.push(`  “${e.excerpt}” (${e.case})`);
+  }
+  if (!x.competences.length) linhas.push('Nenhuma.');
+  linhas.push('', 'DIVERGÊNCIAS (o manual pede e não aparece nos que fecharam)', ...(x.divergences.length ? x.divergences.map((d) => `• ${d.name}: ${d.reason}`) : ['Nenhuma.']));
+  linhas.push('', 'CANDIDATAS NOVAS (aparece nos que fecharam e o manual não cita)', ...(x.newCandidates.length ? x.newCandidates.map((d) => `• ${d.name}: ${d.reason}`) : ['Nenhuma.']));
+  const nm = x.report?.notMeasured || [];
+  if (nm.length) linhas.push('', 'NÃO MEDIDAS', ...nm.map((d) => `• ${d.name}: ${d.reason}`));
+  const d = x.diff || {};
+  if (d.from) {
+    linhas.push('', `O QUE MUDOU EM RELAÇÃO À VERSÃO ${d.from}`,
+      `Entraram: ${d.entered?.length ? d.entered.join(', ') : 'nenhuma'}`, `Saíram: ${d.left?.length ? d.left.join(', ') : 'nenhuma'}`,
+      `Pesos: ${d.weights?.length ? d.weights.map((w) => `${w.code} ${w.from} → ${w.to}`).join('; ') : 'iguais'}`,
+      `Âncoras mudaram: ${d.anchorsChanged?.length ? d.anchorsChanged.join(', ') : 'nenhuma'}`);
+  }
+  return linhas.join('\n');
+}
+function secaoPersonaRh(pv, jobs) {
+  if (!pv || !jobs) return secao('Persona por competências', el('p', { className: 'erro', textContent: 'As versões da persona não puderam ser lidas agora.' }));
+  const reabrir = () => gavetaAgenteRh();
+  const recalcular = botao('Recalcular a persona', 'cerebro', 'btn mini');
+  recalcular.hidden = jobs.build.running;
+  recalcular.title = 'Lê o manual de comportamento e os atendimentos dos últimos 30 dias que fecharam e que se perderam. Gasta saldo da IA (cerca de 15 chamadas).';
+  recalcular.onclick = async () => {
+    if (!(await confirmar({ titulo: 'Recalcular a persona?', texto: 'A IA tira as competências do manual de comportamento e marca o que a atendente fez em até 30 atendimentos que fecharam e 30 que se perderam (últimos 30 dias, anônimos, sem dizer à IA qual fechou). A conta de fechou x perdeu é feita pela Central, sem IA. Nasce uma versão nova, NÃO vigente. Leva alguns minutos e gasta saldo da IA.', botao: 'Recalcular' }))) return;
+    if (await agir(recalcular, () => api('POST', '/rh/persona/build', {}), (r) => `Versão ${r.number} em construção. Acompanhe nesta gaveta.`)) reabrir();
+  };
+  const linhas = pv.versions.map((x) => {
+    const [classe, nome] = x.active ? ['active', 'Vigente'] : PERSONA_VERSAO[x.status] || ['pending', x.status];
+    const l = el('div', { title: x.error || 'Abrir a versão' }, el('i', { className: 'ponto', style: `--c:${MAPA_CORES.agente}` }),
+      el('span', { className: 'nome', textContent: `Versão ${x.number} · ${x.origin === 'recalibration' ? `recalibrada da ${x.previous}` : `${x.from} a ${x.to}`} · ${plural(x.competences, 'competência', 'competências')}` }),
+      selo(`${classe} liso`, nome));
+    l.style.cursor = 'pointer';
+    l.onclick = async () => {
+      let full = null;
+      try { full = await api('GET', `/rh/persona/versions/${x.number}`); } catch (e) { recado(e.message, true); return; }
+      $('texto-titulo').textContent = `Persona · versão ${full.number}${full.active ? ' (vigente)' : ''}`;
+      $('texto-sub').textContent = full.error || `Pedida por ${full.createdBy}. Manual versão ${full.manualVersion ?? '—'}.${full.activatedBy ? ` Vigente por decisão de ${full.activatedBy}.` : ''}`;
+      $('texto-corpo').textContent = textoPersona(full); $('dlg-texto').showModal();
+    };
+    if (x.status === 'ready' && !x.active && x.competences > 0) {
+      const valer = botao('Tornar vigente', 'mira', 'btn mini');
+      valer.onclick = async (ev) => {
+        ev.stopPropagation();
+        if (!(await confirmar({ titulo: `Tornar vigente a versão ${x.number}?`, texto: 'As próximas notas das candidatas usam esta versão quando a Central de RH não disser qual usar. As notas já dadas continuam apontando a versão que as produziu.', botao: 'Tornar vigente' }))) return;
+        if (await agir(valer, () => api('POST', `/rh/persona/versions/${x.number}/activate`), `Versão ${x.number} vigente.`)) reabrir();
+      };
+      l.append(valer);
+    }
+    return l;
+  });
+  return secao(`Persona por competências (${mil(pv.versions.length)} ${pv.versions.length === 1 ? 'versão' : 'versões'})`,
+    el('p', { className: 'frase', textContent: 'A régua das candidatas: competências do manual de comportamento que aparecem mais nos atendimentos que fecharam, com peso, âncoras de 1 a 5 e trechos anônimos. Cada recálculo vira uma versão nova; uma pessoa decide qual vale.' }),
+    jobs.build.running || jobs.build.error ? el('p', { className: jobs.build.error ? 'erro' : 'nota', textContent: jobs.build.error ? `O último recálculo falhou: ${jobs.build.error}` : jobs.build.progress }) : null,
+    linhas.length ? el('div', { className: 'lista-simples' }, ...linhas) : el('p', { className: 'nota', textContent: 'Nenhuma versão ainda.' }),
+    el('div', { className: 'botoes' }, recalcular),
+    el('p', { className: 'nota', textContent: '"Fechou" = cartão do cliente no CRM em Ganho, Aguardando Digitação, Digitação, Pen. Assinatura ou Cip. Perdido = Perdido.' }));
 }
 
 // ------------------------------------------------- cofre da Central de RH

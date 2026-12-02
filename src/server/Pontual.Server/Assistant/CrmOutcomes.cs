@@ -19,13 +19,36 @@ public static class CrmOutcomes
     private static readonly TimeSpan OpenAgain = TimeSpan.FromHours(20);
     private static readonly TimeSpan ClosedAgain = TimeSpan.FromDays(3);
 
-    /// <summary>Verdadeiro = fechou (Ganho); falso = perdido; nulo = ainda em andamento, sem cartão ou não conferido.</summary>
-    public static bool? Effective(string stage) => CrmAgent.Fold(stage) switch
+    /// <summary>
+    /// As etapas que contam como "fechou" quando o superadministrador não escolheu outras (<see cref="TextSetting.RhWonStages"/>):
+    /// "Ganho" e as etapas que só existem depois do sim do cliente (a proposta já está sendo digitada, assinada ou paga).
+    /// "Proposta Enviada" fica de fora: o cliente ainda não aceitou.
+    /// </summary>
+    public static readonly IReadOnlyList<string> DefaultWonStages = ["Ganho", "Aguardando Digitação", "Digitação", "Pen. Assinatura", "Cip"];
+
+    /// <summary>As etapas que contam como "fechou", já dobradas (sem acento, minúsculas), lidas das configurações.</summary>
+    public static IReadOnlySet<string> WonStages(IReadOnlyDictionary<string, string> settings)
     {
-        Won => true,
-        Lost => false,
-        _ => null,
-    };
+        var chosen = settings.GetValueOrDefault(TextSetting.RhWonStages, "")
+            .Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(CrmAgent.Fold).Where(s => s.Length > 0 && s != Lost).ToHashSet(StringComparer.Ordinal);
+        return chosen.Count > 0 ? chosen : DefaultWonStages.Select(CrmAgent.Fold).ToHashSet(StringComparer.Ordinal);
+    }
+
+    public static async Task<IReadOnlySet<string>> WonStagesAsync(PontualDb db, CancellationToken ct) =>
+        WonStages(await db.TextSettings.AsNoTracking().Where(s => s.Key == TextSetting.RhWonStages).ToDictionaryAsync(s => s.Key, s => s.Value, ct));
+
+    /// <summary>Verdadeiro = fechou (Ganho); falso = perdido; nulo = ainda em andamento, sem cartão ou não conferido.</summary>
+    public static bool? Effective(string stage) => Effective(stage, null);
+
+    /// <summary>Verdadeiro = fechou (uma das <paramref name="won"/>); falso = perdido; nulo = em andamento, sem cartão ou não conferido.</summary>
+    public static bool? Effective(string stage, IReadOnlySet<string>? won)
+    {
+        var folded = CrmAgent.Fold(stage);
+        return folded == Lost ? false
+            : folded.Length > 0 && (won?.Contains(folded) ?? folded == Won) ? true
+            : null;
+    }
 
     /// <summary>
     /// Confere no CRM a etapa de até <paramref name="max"/> atendimentos: primeiro os que nunca foram conferidos,

@@ -86,7 +86,7 @@ public sealed class RhOutcomeTests
 
         crm.Stages["5561900000001"] = "Ganho";
         crm.Stages["5561900000002"] = "Perdido";
-        crm.Stages["5561900000003"] = "Digitação";
+        crm.Stages["5561900000003"] = "Atendimento Inicial"; // em andamento (Digitação já contaria como fechou)
 
         // Antes da conferência: a resposta diz que ainda não há desfecho, em vez de inventar.
         var maria = (await owner.GetAsync("/api/v1/rh/attendants").Json()).EnumerateArray().Single(a => a.GetProperty("name").GetString() == "Maria Souza").GetProperty("id").GetString()!;

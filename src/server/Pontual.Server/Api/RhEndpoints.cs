@@ -55,6 +55,9 @@ public static partial class RhEndpoints
 
         // O cofre: token de uso único por requisição.
         MapVault(api);
+
+        // Persona por competências, avaliadores, personas de cliente e recalibração (P6 a P12).
+        MapPersona(api);
     }
 
     public const string AiRateLimit = "rh-ai";

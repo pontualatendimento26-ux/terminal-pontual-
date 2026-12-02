@@ -5,6 +5,13 @@ using Pontual.Domain.Authorization;
 using Pontual.Server.Api;
 using Pontual.Server.Data;
 
+// Vigia: o executável publicado não roda a Central direto; abre uma cópia e a reabre sempre que ela fechar.
+if (Pontual.Server.Supervisor.ShouldSupervise(Environment.ProcessPath, Environment.GetEnvironmentVariable, OperatingSystem.IsWindows()))
+{
+    Environment.ExitCode = await Pontual.Server.Supervisor.RunAsync(args);
+    return;
+}
+
 // Versão publicada iniciada de outra pasta: as telas (wwwroot) estão ao lado do executável, não na pasta atual.
 var besideExecutable = !Directory.Exists(Path.Combine(Directory.GetCurrentDirectory(), "wwwroot"))
     && Directory.Exists(Path.Combine(AppContext.BaseDirectory, "wwwroot"));
@@ -62,7 +69,12 @@ if (backgroundWork) { builder.Services.AddHostedService<Pontual.Server.Assistant
 builder.Services.AddScoped<Pontual.Server.Rh.IRhCentral, Pontual.Server.Rh.RhCentral>();
 // O que a Central empresta à Central de RH chamando a IA (conferir resposta, reação de cliente, personas), com prazo.
 builder.Services.AddSingleton(Pontual.Server.Rh.RhAiOptions.Default);
-builder.Services.AddScoped<Pontual.Server.Rh.IRhAi, Pontual.Server.Rh.RhAi>();
+builder.Services.AddScoped<Pontual.Server.Rh.RhAi>();
+builder.Services.AddScoped<Pontual.Server.Rh.IRhAi>(services => services.GetRequiredService<Pontual.Server.Rh.RhAi>());
+// Motor de persona, avaliadores das três fases e recalibração (P6 a P12); o que demora roda em segundo plano.
+builder.Services.AddScoped<Pontual.Server.Rh.RhPersonaEngine>();
+builder.Services.AddScoped<Pontual.Server.Rh.RhEvaluators>();
+builder.Services.AddSingleton<Pontual.Server.Rh.RhJobs>();
 // Clientes do CRM: o webhook recebe as mensagens, o worker pede a resposta à IA, a Central Neural aprova e envia.
 builder.Services.AddSingleton<CrmQueue>();
 builder.Services.AddSingleton(services => new Pontual.Server.Assistant.CrmClient(services.GetRequiredService<TimeProvider>()));

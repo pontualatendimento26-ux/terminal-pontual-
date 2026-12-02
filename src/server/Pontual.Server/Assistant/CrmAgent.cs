@@ -347,7 +347,7 @@ public static class CrmAgent
     public sealed record Line(DateTime At, string Author, string Text);
 
     /// <summary>A conversa em texto, da mais antiga para a mais nova, cortada no fim se passar do limite.</summary>
-    public static string Transcript(IEnumerable<Line> lines)
+    public static string Transcript(IEnumerable<Line> lines, int max = MaxTranscript)
     {
         var text = new StringBuilder();
         foreach (var line in lines.OrderBy(l => l.At))
@@ -358,7 +358,7 @@ public static class CrmAgent
         }
 
         var all = text.ToString().TrimEnd();
-        return all.Length <= MaxTranscript ? all : all[^MaxTranscript..];
+        return all.Length <= max ? all : all[^max..];
     }
 
     /// <summary>Instruções que valem acima das comuns enquanto a IA escreve para um cliente do CRM.</summary>

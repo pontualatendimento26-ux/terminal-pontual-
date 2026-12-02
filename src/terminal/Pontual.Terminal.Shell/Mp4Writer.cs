@@ -31,15 +31,7 @@ internal sealed partial class Mp4Writer : IDisposable
         _height = height;
         Startup();
 
-        Check(MFCreateAttributes(out var attributes, 2));
-        try
-        {
-            Check(MFCreateSinkWriterFromURL(path, IntPtr.Zero, attributes, out _writer));
-        }
-        finally
-        {
-            Marshal.ReleaseComObject(attributes);
-        }
+        _writer = CreateSinkWriter(path);
 
         var size = ((ulong)(uint)width << 32) | (uint)height;
         var rate = ((ulong)(uint)Math.Max(1, fps) << 32) | 1u;
@@ -143,6 +135,25 @@ internal sealed partial class Mp4Writer : IDisposable
         }
     }
 
+    /// <summary>
+    /// Abre o gravador de arquivo já dizendo que o formato é MP4. Sem isso o Windows escolhe pela extensão do nome
+    /// e recusa ".part" e ".tmp" (erro 0xC00D36D5): foi o que impediu as versões 2.14.2 a 2.16.6 de gravar.
+    /// </summary>
+    private static IMFSinkWriter CreateSinkWriter(string path)
+    {
+        Check(MFCreateAttributes(out var attributes, 1));
+        try
+        {
+            Check(attributes.SetGUID(Guids.ContainerType, Guids.Mpeg4Container));
+            Check(MFCreateSinkWriterFromURL(path, IntPtr.Zero, attributes, out var writer));
+            return writer;
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(attributes);
+        }
+    }
+
     private static void Startup()
     {
         lock (StartLock)
@@ -179,6 +190,8 @@ internal sealed partial class Mp4Writer : IDisposable
         public static readonly Guid RateControlMode = new("1c0608e9-370c-4710-8a58-cb6181c42423");
         public static readonly Guid Quality = new("fcbf57a3-7ea5-4b0c-9644-69b40c39c391");
         public static readonly Guid GopSize = new("95f31b26-95a4-41aa-9303-246a7fc6eef1");
+        public static readonly Guid ContainerType = new("150ff23f-4abc-478b-ac4f-e1916fba1cca"); // MF_TRANSCODE_CONTAINERTYPE
+        public static readonly Guid Mpeg4Container = new("dc6cd05d-b9d0-40ef-bd35-fa622c1ab28a"); // MFTranscodeContainerType_MPEG4
     }
 
     [DllImport("mfplat.dll", ExactSpelling = true)]

@@ -449,17 +449,20 @@ public sealed class CrmTests
         crm.History["5521983574865@c.us|Kamila_4"] =
         [
             Msg("A0", tresDias.AddDays(-1), true, "Oii Lucinea, tudo bem? 😊", "Kamila Oliveira Borges"),
+            .. Enumerable.Range(1, 60).Select(i => Msg($"F{i}", tresDias.AddDays(-1).AddMinutes(i), i % 2 == 0, $"fala {i}", i % 2 == 0 ? "Kamila Oliveira Borges" : "")),
             Msg("S1", tresDias.AddMinutes(-1), true, "A automação adicionou a etiqueta", "Sistema", "notification_template"),
             Msg("W1", tresDias, false, "Como faço para simular o crédito consignado?"),
         ];
         crm.History["5561000000001@c.us|Kamila_4"] = [Msg("W2", tresDias, false, "ok")];
 
         model.Decisions.Enqueue(Decide("responder", "Oii Lucinea! Desculpa a demora 😊 Me manda seu CPF que eu simulo pra você?"));
+        model.Decisions.Enqueue(Decide("nada", "", "só agradeceu"));
         var scan = await (await owner.PostAsync("/api/v1/neural/crm/lost/scan", null)).Json();
         Assert.Equal(1, scan.GetProperty("created").GetInt32());
 
-        // A IA leu só a de 3 dias com pedido, no funil 4 (quem só mandou "ok" sai sem IA); soube que a dona é a Kamila e viu o jeito dela.
-        Assert.Single(model.Requests);
+        // A IA leu só os dois de 3 dias, no funil 4 (o "ok" também: ela decide pela conversa inteira); soube que a dona é a Kamila
+        // e viu a conversa toda, desde a primeira fala, mesmo com mais de 40 mensagens.
+        Assert.Equal(2, model.Requests.Count);
         Assert.Contains("<atendente>Kamila Oliveira Borges</atendente>", model.Requests[0].Input);
         Assert.Contains("(Kamila Oliveira Borges) Oii Lucinea", model.Requests[0].Input);
         Assert.DoesNotContain("automação", model.Requests[0].Input);
@@ -470,7 +473,7 @@ public sealed class CrmTests
 
         // Buscar de novo não lê as mesmas conversas outra vez.
         await owner.PostAsync("/api/v1/neural/crm/lost/scan", null);
-        Assert.Single(model.Requests);
+        Assert.Equal(2, model.Requests.Count);
 
         // Aprovado: sai pela tela de conversa do CRM, na linha do cliente, e ele ganha a etiqueta.
         var id = pending.GetProperty("id").GetString();
@@ -502,7 +505,7 @@ public sealed class CrmTests
         Conversa("554", "Seu contrato foi pago", "Bom dia, quero fazer outro", "W4"); // Perdido, mas voltou com pedido novo
         crm.Stages["554"] = "Perdido";
         Conversa("555", "Qual banco?", "Ok", "W5"); // a Pontual perguntou: o "Ok" é um sim, a IA lê
-        Conversa("557", "Vou verificar e te retorno por aqui", "Ok", "W7"); // caso aberto, mas o cliente só confirmou: sem resposta
+        Conversa("557", "Temos que aguardar aumentar a quantidade de parcelas pagas", "Ok", "W7"); // não dá por agora: finalizado
 
         model.Decisions.Enqueue(Decide("responder", "Oii! Desculpa a demora."));
         model.Decisions.Enqueue(Decide("responder", "Oii! Claro."));
@@ -513,7 +516,8 @@ public sealed class CrmTests
         Assert.Equal(2, scan.GetProperty("created").GetInt32());
         Assert.Equal(3, model.Requests.Count);
         Assert.Contains("3 já finalizado(s)", scan.GetProperty("message").GetString());
-        Assert.DoesNotContain(model.Requests, r => r.Input.Contains("Vou verificar e te retorno por aqui"));
+        Assert.DoesNotContain(model.Requests, r => r.Input.Contains("parcelas pagas"));
+        Assert.Contains(model.Requests[0].CachedInstructions!, i => i.Contains("leia a CONVERSA INTEIRA"));
         Assert.Contains(model.Requests, r => r.Input.Contains("<situacao_no_crm>Perdido</situacao_no_crm>"));
 
         // "Já foi finalizado" não envia nada, sai da fila e vira exemplo na próxima leitura.

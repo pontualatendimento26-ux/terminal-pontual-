@@ -88,7 +88,7 @@ internal sealed partial class Mp4Writer
                     Check(type.GetUINT64(Guids.FrameSize, out var size));
                     if (_writer is null)
                     {
-                        Check(MFCreateSinkWriterFromURL(_path, IntPtr.Zero, null!, out var writer));
+                        var writer = CreateSinkWriter(_path);
                         _writer = writer;
                         Check(writer.AddStream(type, out _stream));
                         Check(writer.SetInputMediaType(_stream, type, null));

@@ -30,7 +30,9 @@ public static class CrmLost
     private const int MaxFree = 200;
     /// <summary>Começo do motivo de quem ficou de fora por já estar finalizado.</summary>
     public const string FinishedReason = "Finalizado";
-    private const int TranscriptMessages = 40;
+    /// <summary>A IA lê a conversa inteira para saber se o cliente já estava finalizado; o limite só protege de conversa gigante.</summary>
+    private const int TranscriptMessages = 400;
+    private const int MaxTranscript = 40_000;
 
     private static readonly HashSet<string> SystemTypes = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -55,7 +57,8 @@ public static class CrmLost
         - Para o cliente, quem escreve é ela mesma: sempre em primeira pessoa, nunca "vou chamar a Kamila", "a Kamila vai te responder", "vou passar para a atendente" ou "vou confirmar com ela". O nome da atendente em <atendente> serve para você saber de quem é o jeito de escrever, seja ela quem for. Quando algo depende de outra pessoa (áudio, ligação, consulta), não diga quem vai fazer: "vou verificar e te retorno por aqui".
         - Comece retomando com naturalidade e um pedido de desculpas curto pela demora, e responda de verdade o que o cliente perguntou ou conduza para o próximo passo (por exemplo, pedir o CPF ou o contracheque para simular).
         - "nada" quando o cliente não espera resposta: agradeceu, mandou "ok", figurinha, encerrou, disse que não quer mais, pediu para não ser chamado, ou a mensagem é automática.
-        - Cliente FINALIZADO é sempre "nada", e o "motivo" começa com "Finalizado:". É o atendimento que já chegou ao fim: a Pontual já disse que não dá (sem possibilidade, margem negativa, reprovado, sem banco, idade, prazo), a proposta já foi concluída ou paga, ou o cliente desistiu, e o que ele escreveu depois só fecha a conversa ("ok", "tá", "viu", "obrigado", "vou ver", "deixa pra próxima"). Não reabra esse atendimento, não ofereça nova simulação e não use "humano" só para a atendente rever o caso.
+        - Cliente que só mandou "ok", "obrigado" ou figurinha: leia a CONVERSA INTEIRA, do começo, antes de decidir. Se o atendimento já terminou (veja FINALIZADO abaixo) ou se o "ok" só confirma uma informação e a Pontual não ficou devendo nada, é "nada". Só responda se a conversa mostra algo concreto que ficou pendente do lado da Pontual (prometeu verificar ou retornar e não voltou, ficou de tentar de novo, o cliente espera link, resultado ou proposta) ou uma pergunta do cliente que ninguém respondeu; diga em "motivo" qual é a pendência, com as palavras da conversa. "O ok foi para um aviso automático" não é motivo: procure a pendência real.
+        - Cliente FINALIZADO é sempre "nada", e o "motivo" começa com "Finalizado:". É o atendimento que já chegou ao fim: a Pontual já disse que não dá (sem possibilidade, margem negativa, reprovado, sem banco, restrição nos bancos, valor mínimo não liberou, troco negativo, idade, prazo, precisa aguardar mais parcelas pagas), a proposta já foi concluída ou paga, ou o cliente desistiu ou disse que não tem interesse, e o que ele escreveu depois só fecha a conversa ("ok", "tá", "viu", "obrigado", "vou ver", "deixa pra próxima"). Não reabra esse atendimento, não ofereça nova simulação e não use "humano" só para a atendente rever o caso.
         - <situacao_no_crm> diz em que etapa o cliente está. Em "Ganho" ou "Perdido" a Pontual já encerrou o caso: só responda se o cliente pediu ou perguntou algo novo que ficou sem resposta.
         - Se a Pontual disse que não dá e o cliente perguntou o porquê, discordou ou mostrou que não entendeu, ele NÃO está finalizado: a pergunta espera resposta.
         - Em <ja_finalizados> estão conversas que a equipe marcou como finalizadas: trate como elas as que forem parecidas.
@@ -218,7 +221,7 @@ public static class CrmLost
                     created++;
                     open[chatId] = (reply.Id, botId, reply.WaitingSince);
                 }
-                else if (reply.Reason.StartsWith(FinishedReason, StringComparison.OrdinalIgnoreCase) || reply.Reason.StartsWith(AckReason, StringComparison.Ordinal))
+                else if (reply.Reason.StartsWith(FinishedReason, StringComparison.OrdinalIgnoreCase))
                 {
                     finished++;
                 }
@@ -236,7 +239,7 @@ public static class CrmLost
                 : "Nenhuma conversa sem resposta entre 1 e 15 dias no funil.";
         if (finished > 0)
         {
-            note += $" {finished} já finalizado(s) ou que só responderam \"ok\" ficaram de fora.";
+            note += $" {finished} já finalizado(s) ficaram de fora.";
         }
 
         if (chosen)
@@ -306,7 +309,7 @@ public static class CrmLost
         var incoming = string.Join('\n', history.Skip(lastTeam + 1).Where(m => !m.FromMe).Select(m => m.Text));
         var lines = history.TakeLast(TranscriptMessages)
             .Select(m => new CrmAgent.Line(m.At, m.FromMe ? CrmAuthor.Team : CrmAuthor.Client, m.FromMe && m.Who.Length > 0 ? $"({m.Who}) {m.Text}" : m.Text));
-        var transcript = CrmAgent.Transcript(lines);
+        var transcript = CrmAgent.Transcript(lines, MaxTranscript);
         var waiting = history[lastIndex].At;
         var reply = new CrmReply
         {
@@ -376,7 +379,8 @@ public static class CrmLost
     private static readonly Regex Closing = new(
         @"sem (nenhuma )?possibilidade|nao (ha|tem|temos|tera|teria) (mais )?(nenhuma )?possibilidade|nao (vamos|vou) conseguir|nao conseguimos|nao (e|foi|sera) possivel|nenhum banco|"
         + @"nao (foi )?aprovad|reprovad|sem margem|margem (do senhor |da senhora )?(esta |ta )?negativa|nao (fazemos|trabalhamos|operamos)|"
-        + @"(atendimento|processo) (foi |esta )?(finalizado|encerrado|concluido)|(proposta|contrato|operacao) (ja )?(foi |esta )?(pag[oa]|averbad[oa]|finalizad[oa]|concluid[oa]|cancelad[oa])",
+        + @"(atendimento|processo) (foi |esta )?(finalizado|encerrado|concluido)|aguardar (aumentar |mais )?(a quantidade de |o numero de )?parcelas pagas|"
+        + @"nao liberou (o )?valor minimo|deu restricao|caso precise,? (e so|pode) (me )?chamar|(proposta|contrato|operacao) (ja )?(foi |esta )?(pag[oa]|averbad[oa]|finalizad[oa]|concluid[oa]|cancelad[oa])",
         RegexOptions.Compiled);
 
     /// <summary>As palavras de quem só confirma ou se despede. Cumprimento ("bom dia") fica de fora: pode ser um pedido novo.</summary>
@@ -396,9 +400,9 @@ public static class CrmLost
     }
 
     /// <summary>
-    /// Por que o cliente não precisa de resposta, ou vazio. Só quando as falas sem resposta dele apenas confirmam ou fecham a conversa:
-    /// "Finalizado" se o caso acabou (etapa Ganho/Perdido no CRM ou a última fala da Pontual encerrou); senão "Só confirmou",
-    /// a menos que a Pontual tenha perguntado algo. Com pergunta nova do cliente, a IA lê.
+    /// Por que o cliente já está finalizado, ou vazio. Só quando as falas sem resposta dele apenas fecham a conversa E o caso
+    /// acabou: pela etapa no CRM (Ganho/Perdido) ou porque a última fala da Pontual encerrou. No resto (inclusive "ok" com algo
+    /// ainda pendente), a IA lê a conversa inteira e decide.
     /// </summary>
     internal static string Finished(List<Message> history, string stage)
     {
@@ -429,16 +433,16 @@ public static class CrmLost
             }
         }
 
-        return OnlyAcknowledged(waiting.Select(m => m.Text).ToList(), lastTeam >= 0 ? history[lastTeam].Text : "");
+        return "";
     }
 
     /// <summary>Começo do motivo de quem ficou de fora por só ter confirmado ("ok", "obrigado", figurinha).</summary>
     public const string AckReason = "Só confirmou";
 
     /// <summary>
-    /// Por que não sugerir resposta, ou vazio: o cliente só confirmou ("ok", "obrigado", figurinha) e a última fala da Pontual
-    /// não era uma pergunta (aí o "ok" é um "sim" e a IA lê). Pedido do dono: cliente que respondeu "ok" não ganha resposta.
-    /// Áudio sem transcrição fica de fora: pode trazer um pedido.
+    /// Atendimento ao vivo: por que não responder agora, ou vazio. O cliente só confirmou ("ok", "obrigado", figurinha) e a última
+    /// fala da Pontual não era uma pergunta (aí o "ok" é um "sim" e a IA lê). Se a Pontual ainda deve algo, quem retoma é a busca
+    /// de clientes perdidos, lendo a conversa inteira. Áudio sem transcrição fica de fora: pode trazer um pedido.
     /// </summary>
     public static string OnlyAcknowledged(IReadOnlyList<string> clientTexts, string lastTeamText)
     {
