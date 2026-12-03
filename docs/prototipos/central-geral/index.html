@@ -1,0 +1,845 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Central Geral — Pontual (protótipo)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Sora:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="icon" href="data:,">
+<style>
+/* Protótipo da Central Geral (a Central Neural vira a base de todas as centrais).
+   Não é o produto: os números e os nomes são de exemplo e nada está ligado à Central real.
+   Segue o tema da Central Neural de hoje (frontend/web/central/neural/neural.css):
+   fundo azul profundo, Inter no texto, Sora nos títulos, ciano e violeta só onde há informação.
+   Estrutura: trilho lateral + barra + vistas trocadas pelo #endereço; estado guardado no navegador. */
+
+/* ---------------------------------------------------------------- tokens */
+:root {
+  --fundo: #05070d; --fundo-2: #080c16; --painel: #0d1321; --painel-2: #111a2c; --campo: #0a0f1b;
+  --linha: rgba(120, 170, 255, 0.14); --linha-forte: rgba(120, 170, 255, 0.28);
+  --texto: #e6eefb; --suave: #a3b3cd; --apagado: #7d8fae;
+  --ciano: #4fd8ff; --azul: #5b8cff; --eletrico: #2f7bff; --violeta: #9b8cff; --verde: #3ddc97; --ambar: #ffb454; --rubi: #ff6b7d;
+  --raio: 14px; --raio-p: 10px; --t: 160ms ease;
+  --sombra: 0 18px 50px rgba(0, 0, 0, 0.55);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; margin: 0; min-width: 0; }
+html, body { height: 100%; }
+body {
+  font: 400 14.5px/1.55 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--texto); background: var(--fundo);
+  background-image: radial-gradient(1200px 700px at 70% -10%, rgba(47, 123, 255, 0.10), transparent 60%), radial-gradient(900px 600px at 0% 100%, rgba(155, 140, 255, 0.07), transparent 60%);
+  -webkit-font-smoothing: antialiased; overflow-x: clip;
+}
+h1, h2, h3 { font-family: Sora, Inter, system-ui, sans-serif; font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; text-wrap: balance; }
+p { text-wrap: pretty; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--ciano); }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--ciano); outline-offset: 2px; border-radius: 6px; }
+::selection { background: rgba(79, 216, 255, 0.3); }
+* { scrollbar-width: thin; scrollbar-color: rgba(120, 170, 255, 0.25) transparent; }
+svg { flex: none; display: block; }
+.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------------------------------------------------------------- moldura */
+.app { display: grid; grid-template-columns: 272px minmax(0, 1fr); min-height: 100%; }
+.trilho { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 14px; padding: 18px 12px 14px; border-right: 1px solid var(--linha); background: linear-gradient(180deg, rgba(10, 15, 26, 0.96), rgba(6, 9, 17, 0.96)); }
+.marca { display: flex; align-items: center; gap: 12px; padding: 4px 8px 8px; }
+.marca b { display: block; font: 600 15px Sora, Inter, sans-serif; }
+.marca small { color: var(--apagado); font-size: 12px; }
+.orbe { width: 34px; height: 34px; border-radius: 50%; flex: none; border: 1px solid var(--linha-forte); background: radial-gradient(circle, rgba(232, 251, 255, 0.9) 0 6%, rgba(79, 216, 255, 0.5) 14%, rgba(47, 123, 255, 0.12) 46%, transparent 70%); box-shadow: 0 0 24px rgba(79, 216, 255, 0.35), inset 0 0 14px rgba(79, 216, 255, 0.25); }
+.trilho nav { flex: 1; overflow-y: auto; display: grid; align-content: start; gap: 2px; }
+.grupo { margin: 12px 10px 4px; font-size: 12px; font-weight: 600; color: var(--apagado); }
+.grupo:first-child { margin-top: 0; }
+.trilho nav a { display: flex; align-items: center; gap: 11px; min-height: 40px; padding: 0 12px; border-radius: 11px; color: var(--suave); text-decoration: none; border: 1px solid transparent; transition: background-color var(--t), color var(--t); }
+.trilho nav a:hover { background: rgba(120, 170, 255, 0.07); color: var(--texto); }
+.trilho nav a[aria-current="page"] { background: rgba(79, 216, 255, 0.09); border-color: rgba(79, 216, 255, 0.28); color: var(--texto); }
+.trilho nav a[aria-current="page"] .ic { color: var(--ciano); }
+.trilho nav a span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trilho nav a em { font-style: normal; font-size: 11.5px; padding: 1px 7px; border-radius: 999px; background: rgba(255, 180, 84, 0.14); color: var(--ambar); }
+.trilho nav a em.novo { background: rgba(155, 140, 255, 0.16); color: var(--violeta); }
+.trilho-fim { display: grid; gap: 6px; border-top: 1px solid var(--linha); padding-top: 12px; }
+.eu { display: flex; align-items: center; gap: 10px; padding: 6px 8px; }
+.avatar { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 600; font-size: 13px; background: linear-gradient(135deg, var(--eletrico), var(--violeta)); flex: none; }
+.eu b { display: block; font-size: 13.5px; font-weight: 600; }
+.eu small { color: var(--apagado); font-size: 12px; }
+
+.palco { display: flex; flex-direction: column; min-height: 100vh; }
+.barra { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 14px; padding: 14px clamp(16px, 3vw, 32px); border-bottom: 1px solid var(--linha); background: rgba(5, 7, 13, 0.82); backdrop-filter: blur(12px); }
+.barra-titulo { flex: 1; }
+.migalha { font-size: 12.5px; color: var(--apagado); }
+.barra h1 { font-size: 20px; }
+.busca { position: relative; width: min(320px, 34vw); }
+.busca .ic { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--apagado); }
+.busca input { width: 100%; min-height: 40px; padding: 0 56px 0 38px; border-radius: 11px; border: 1px solid var(--linha); background: var(--campo); font-size: 14px; }
+.busca kbd { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font: 500 11px Inter, sans-serif; color: var(--apagado); border: 1px solid var(--linha); border-radius: 6px; padding: 1px 6px; }
+.busca-lista { position: absolute; top: calc(100% + 6px); left: 0; right: 0; background: var(--painel); border: 1px solid var(--linha-forte); border-radius: 12px; box-shadow: var(--sombra); padding: 6px; display: grid; }
+.busca-lista a { padding: 9px 10px; border-radius: 8px; color: var(--texto); text-decoration: none; font-size: 14px; }
+.busca-lista a:hover, .busca-lista a.ativo { background: rgba(79, 216, 255, 0.1); }
+.busca-lista small { display: block; color: var(--apagado); font-size: 12px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--linha-forte); font-size: 12.5px; color: var(--suave); white-space: nowrap; }
+.chip.proto { border-color: rgba(155, 140, 255, 0.45); color: var(--violeta); }
+.icone.abrir-menu { display: none; }
+.vista { padding: clamp(16px, 3vw, 32px); display: grid; gap: 20px; align-content: start; flex: 1; }
+.vista-intro { color: var(--suave); max-width: 78ch; }
+
+/* ---------------------------------------------------------------- componentes */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 16px; border-radius: 11px; border: 1px solid transparent; background: var(--eletrico); color: #fff; font-weight: 500; font-size: 14px; white-space: nowrap; text-decoration: none; transition: background-color var(--t), border-color var(--t), transform var(--t); }
+.btn:hover { background: #4a8dff; }
+.btn:active { transform: scale(0.97); }
+.btn.claro { background: transparent; border-color: var(--linha-forte); color: var(--texto); }
+.btn.claro:hover { background: rgba(120, 170, 255, 0.08); }
+.btn.perigo { background: transparent; border-color: rgba(255, 107, 125, 0.45); color: var(--rubi); }
+.btn.perigo:hover { background: rgba(255, 107, 125, 0.1); }
+.btn.perigo.armado { background: var(--rubi); color: #1a0508; }
+.btn.p { min-height: 34px; padding: 0 12px; font-size: 13px; }
+.icone { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 10px; border: 1px solid var(--linha); background: none; color: var(--suave); }
+.icone:hover { color: var(--texto); background: rgba(120, 170, 255, 0.08); }
+.cartao { background: var(--painel); border: 1px solid var(--linha); border-radius: var(--raio); }
+.cartao > header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 16px 18px; border-bottom: 1px solid var(--linha); }
+.cartao > header h2 { font-size: 16px; flex: 1; }
+.cartao > header p { width: 100%; color: var(--apagado); font-size: 13px; }
+.corpo { padding: 16px 18px; }
+.selo { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap; border: 1px solid var(--linha-forte); color: var(--suave); }
+.selo::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.selo.ok { color: var(--verde); border-color: rgba(61, 220, 151, 0.35); }
+.selo.obra { color: var(--ambar); border-color: rgba(255, 180, 84, 0.4); }
+.selo.novo { color: var(--violeta); border-color: rgba(155, 140, 255, 0.45); }
+.selo.off { color: var(--apagado); }
+.selo.erro { color: var(--rubi); border-color: rgba(255, 107, 125, 0.45); }
+.selo.sem::before { display: none; }
+.grade { display: grid; gap: 16px; }
+.g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.g-lado { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.kpi { padding: 16px 18px; }
+.kpi small { display: block; color: var(--apagado); font-size: 13px; }
+.kpi b { display: block; font: 600 clamp(24px, 2.6vw, 30px)/1.15 Sora, Inter, sans-serif; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+.kpi span { font-size: 12.5px; color: var(--suave); }
+.kpi span.sobe { color: var(--verde); }
+.tabela { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--linha); vertical-align: middle; }
+th { font-weight: 500; color: var(--apagado); font-size: 12.5px; white-space: nowrap; }
+tbody tr:last-child td { border-bottom: 0; }
+tbody tr:hover td { background: rgba(120, 170, 255, 0.03); }
+td.d, th.d { text-align: right; }
+td b { font-weight: 600; }
+td small { display: block; color: var(--apagado); font-size: 12px; }
+code, .mono { font: 500 12.5px/1.5 ui-monospace, "Cascadia Code", Consolas, monospace; }
+code { padding: 1px 6px; border-radius: 6px; background: rgba(120, 170, 255, 0.08); color: var(--ciano); overflow-wrap: anywhere; }
+.campo { width: 100%; min-height: 42px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--linha-forte); background: var(--campo); font-size: 16px; }
+label.rot { display: grid; gap: 6px; font-size: 13px; color: var(--suave); }
+.marcar { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--texto); }
+.marcar input { width: 18px; height: 18px; accent-color: var(--ciano); }
+.filtros { display: flex; flex-wrap: wrap; gap: 8px; }
+.filtro { min-height: 34px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--linha); background: none; color: var(--suave); font-size: 13px; }
+.filtro[aria-pressed="true"] { border-color: rgba(79, 216, 255, 0.5); color: var(--texto); background: rgba(79, 216, 255, 0.08); }
+.vazio { padding: 28px; text-align: center; color: var(--apagado); }
+.aviso { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 12px; border: 1px solid rgba(255, 180, 84, 0.35); background: rgba(255, 180, 84, 0.06); font-size: 13.5px; color: var(--suave); }
+.aviso b { color: var(--texto); }
+.aviso .ic { color: var(--ambar); margin-top: 2px; }
+
+/* ---------------------------------------------------------------- figuras */
+.fig { position: relative; min-height: 400px; }
+.fig > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+svg text { font-family: Inter, sans-serif; paint-order: stroke; stroke: var(--painel); stroke-width: 4px; stroke-linejoin: round; }
+.fluxo { stroke-dasharray: 4 10; animation: fluxo 1.4s linear infinite; }
+@keyframes fluxo { to { stroke-dashoffset: -28; } }
+@media (prefers-reduced-motion: reduce) { .fluxo { animation: none; } }
+.legenda { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 12px 18px; border-top: 1px solid var(--linha); font-size: 12.5px; color: var(--suave); }
+.legenda i { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--ciano); vertical-align: middle; margin-right: 6px; }
+.legenda i.lei { border-top: 2px dashed var(--violeta); }
+
+/* barras e medidores em HTML */
+.barras { display: grid; gap: 14px; }
+.barra-linha { display: grid; grid-template-columns: 11em minmax(0, 1fr) 5.5em; gap: 12px; align-items: center; font-size: 13.5px; }
+.trilha { height: 10px; border-radius: 999px; background: rgba(120, 170, 255, 0.08); overflow: hidden; }
+.trilha i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--eletrico), var(--ciano)); }
+.trilha i.alto { background: linear-gradient(90deg, var(--ambar), var(--rubi)); }
+.teto { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--linha); }
+.teto:last-child { border-bottom: 0; }
+.teto input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--ciano); height: 28px; }
+
+/* atividade */
+.feed { display: grid; padding: 0; }
+td code { white-space: nowrap; }
+.feed li { list-style: none; display: grid; grid-template-columns: 3.4em minmax(0, 1fr); gap: 10px; padding: 11px 18px; border-bottom: 1px solid var(--linha); font-size: 13.5px; }
+.feed li:last-child { border-bottom: 0; }
+.feed time { color: var(--apagado); font-size: 12.5px; padding-top: 1px; }
+.feed b { font-weight: 600; }
+.feed small { display: block; color: var(--apagado); font-size: 12.5px; }
+
+/* centrais */
+.central-cartao { display: grid; grid-template-rows: auto 1fr auto; }
+.central-cartao .topo { display: flex; gap: 12px; align-items: flex-start; padding: 18px; }
+.central-cartao .topo h3 { font-size: 16px; }
+.central-cartao .topo p { color: var(--apagado); font-size: 13px; }
+.sinal { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none; background: rgba(79, 216, 255, 0.1); color: var(--ciano); }
+.sinal.v { background: rgba(155, 140, 255, 0.12); color: var(--violeta); }
+.sinal.g { background: rgba(61, 220, 151, 0.1); color: var(--verde); }
+.fatos { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; padding: 0 18px 16px; font-size: 13px; }
+.fatos dt { color: var(--apagado); }
+.fatos dd { margin: 0; overflow-wrap: anywhere; }
+.escopos { display: flex; flex-wrap: wrap; gap: 5px; }
+.escopos code { font-size: 11.5px; }
+.central-cartao footer { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 18px; border-top: 1px solid var(--linha); }
+.central-cartao.nova { grid-column: 1 / -1; border-style: dashed; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 14px; padding: 18px; color: var(--suave); text-align: center; }
+.central-cartao.nova:hover { border-color: rgba(79, 216, 255, 0.5); background: rgba(79, 216, 255, 0.04); }
+
+/* api */
+.api { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 16px; align-items: start; }
+.rotas { display: grid; }
+.rota { display: grid; grid-template-columns: 4.2em minmax(0, 1fr); gap: 4px 10px; align-items: baseline; padding: 12px 16px; border: 0; border-bottom: 1px solid var(--linha); background: none; text-align: left; color: var(--texto); }
+.rota:last-child { border-bottom: 0; }
+.rota:hover { background: rgba(120, 170, 255, 0.05); }
+.rota[aria-selected="true"] { background: rgba(79, 216, 255, 0.08); box-shadow: inset 3px 0 0 var(--ciano); }
+.rota small { grid-column: 2; color: var(--apagado); font-size: 12.5px; }
+.met { font: 600 11.5px ui-monospace, Consolas, monospace; padding: 2px 6px; border-radius: 6px; text-align: center; }
+.met.post { background: rgba(61, 220, 151, 0.12); color: var(--verde); }
+.met.get { background: rgba(91, 140, 255, 0.14); color: var(--azul); }
+.detalhe-api { position: sticky; top: 84px; }
+pre { margin: 0; padding: 14px 16px; border-radius: 10px; background: var(--campo); border: 1px solid var(--linha); overflow-x: auto; font: 500 12.5px/1.6 ui-monospace, "Cascadia Code", Consolas, monospace; color: #cfe3ff; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bloco-cod { display: grid; gap: 8px; margin-top: 14px; }
+.bloco-cod header { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--suave); }
+
+/* agentes */
+.agente { padding: 18px; display: grid; gap: 10px; align-content: start; }
+.agente .linha1 { display: flex; align-items: center; gap: 10px; justify-content: space-between; }
+.agente h3 { font-size: 15.5px; }
+.agente p { color: var(--suave); font-size: 13.5px; }
+.agente dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; font-size: 13px; }
+.agente dt { color: var(--apagado); }
+.agente dd { margin: 0; }
+
+/* arquitetura */
+.antes-depois { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.antes-depois ul { padding-left: 18px; display: grid; gap: 6px; color: var(--suave); font-size: 14px; }
+.regras { display: grid; grid-template-columns: repeat(auto-fit, minmax(15em, 1fr)); gap: 12px; }
+.regra { padding: 14px 16px; border: 1px solid var(--linha); border-radius: 12px; background: var(--painel-2); }
+.regra b { display: block; margin-bottom: 4px; font-size: 14px; }
+.regra span { color: var(--suave); font-size: 13.5px; }
+
+/* etapas */
+.etapas { display: grid; gap: 12px; }
+.etapa { display: grid; grid-template-columns: 3.2em minmax(0, 1fr); gap: 16px; padding: 18px; }
+.etapa .marco { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font: 600 15px Sora, sans-serif; border: 2px solid var(--linha-forte); color: var(--suave); }
+.etapa.feita .marco { border-color: var(--verde); color: var(--verde); }
+.etapa.andando .marco { border-color: var(--ciano); color: var(--ciano); box-shadow: 0 0 18px rgba(79, 216, 255, 0.25); }
+.etapa .cab { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 8px; }
+.etapa h3 { font-size: 16px; flex: 1; }
+.etapa .prog { width: 120px; }
+.tarefas { display: grid; gap: 6px; margin: 6px 0 10px; }
+.tarefas label { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: var(--suave); cursor: pointer; }
+.tarefas input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--verde); flex: none; }
+.tarefas input:checked + span { color: var(--apagado); text-decoration: line-through; }
+.pronto { font-size: 13px; color: var(--suave); padding: 8px 12px; border-left: 2px solid var(--ciano); background: rgba(79, 216, 255, 0.05); border-radius: 0 8px 8px 0; }
+.pronto b { color: var(--texto); }
+
+/* decisões */
+.decisao { padding: 18px; display: grid; gap: 12px; align-content: start; }
+.decisao h3 { font-size: 15.5px; }
+.decisao p { color: var(--suave); font-size: 13.5px; }
+.opcoes { display: grid; gap: 6px; }
+.opcoes label { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--linha); border-radius: 10px; font-size: 14px; cursor: pointer; }
+.opcoes label:has(input:checked) { border-color: rgba(79, 216, 255, 0.5); background: rgba(79, 216, 255, 0.06); }
+.opcoes input { accent-color: var(--ciano); width: 17px; height: 17px; }
+.opcoes small { color: var(--violeta); margin-left: auto; font-size: 12px; white-space: nowrap; }
+
+/* diálogo e aviso flutuante */
+dialog { width: min(520px, calc(100% - 32px)); padding: 0; border-radius: 16px; border: 1px solid var(--linha-forte); background: var(--painel); color: var(--texto); box-shadow: var(--sombra); }
+dialog::backdrop { background: rgba(2, 4, 10, 0.7); backdrop-filter: blur(3px); }
+dialog header { padding: 18px 20px; border-bottom: 1px solid var(--linha); display: flex; align-items: center; justify-content: space-between; }
+dialog header h2 { font-size: 17px; }
+dialog form > div { padding: 18px 20px; display: grid; gap: 14px; }
+dialog footer { padding: 14px 20px; border-top: 1px solid var(--linha); display: flex; justify-content: flex-end; gap: 8px; }
+.chave-nova { padding: 12px; border-radius: 10px; border: 1px solid rgba(61, 220, 151, 0.4); background: rgba(61, 220, 151, 0.06); display: grid; gap: 8px; }
+.chave-nova div { display: flex; gap: 8px; align-items: center; }
+.chave-nova code { flex: 1; color: var(--verde); }
+.toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 50; padding: 11px 18px; border-radius: 12px; background: var(--painel-2); border: 1px solid var(--linha-forte); box-shadow: var(--sombra); font-size: 14px; }
+
+/* ---------------------------------------------------------------- larguras */
+@media (max-width: 1180px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .g3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 980px) { .g-lado, .api { grid-template-columns: minmax(0, 1fr); } .detalhe-api { position: static; } }
+@media (max-width: 900px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  .trilho { position: fixed; inset: 0 auto 0 0; width: 280px; z-index: 40; transform: translateX(-100%); transition: transform 200ms ease; box-shadow: var(--sombra); }
+  .app.menu-aberto .trilho { transform: none; }
+  .app.menu-aberto::after { content: ""; position: fixed; inset: 0; z-index: 30; background: rgba(2, 4, 10, 0.6); }
+  .icone.abrir-menu { display: grid; }
+  .busca { display: none; }
+}
+@media (max-width: 720px) { .g2, .g3, .antes-depois { grid-template-columns: minmax(0, 1fr); } .barra-linha { grid-template-columns: 7.5em minmax(0, 1fr) 4.8em; } .chip.proto { display: none; } }
+@media (max-width: 480px) { .kpis { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; } .kpi { padding: 12px; } th, td { padding: 9px 10px; } .etapa { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-grade" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-elo" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+  <symbol id="i-chave" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/></symbol>
+  <symbol id="i-moeda" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .9-3 2.2 0 3 6 1.6 6 4.6 0 1.3-1.3 2.2-3 2.2-1.4 0-2.6-.6-3-1.6M12 6v2M12 16v2"/></symbol>
+  <symbol id="i-pessoas" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.4 3.3-5.5 6.5-5.5s5.9 2.1 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c2 .7 3.2 2.5 3.5 5.2"/></symbol>
+  <symbol id="i-lista" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></symbol>
+  <symbol id="i-cerebro" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><circle cx="5" cy="6" r="1.8"/><circle cx="19" cy="6" r="1.8"/><circle cx="5" cy="18" r="1.8"/><circle cx="19" cy="18" r="1.8"/><path d="m6.5 7.2 3.6 3.3M17.5 7.2l-3.6 3.3M6.5 16.8l3.6-3.3M17.5 16.8l-3.6-3.3"/></symbol>
+  <symbol id="i-robo" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01M9.5 16h5"/></symbol>
+  <symbol id="i-codigo" viewBox="0 0 24 24"><path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></symbol>
+  <symbol id="i-camadas" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></symbol>
+  <symbol id="i-bandeira" viewBox="0 0 24 24"><path d="M5 21V4M5 4h11l-2 4 2 4H5"/></symbol>
+  <symbol id="i-duvida" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h.01"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-lupa" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></symbol>
+  <symbol id="i-mais" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-copiar" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+  <symbol id="i-balao" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4V5Z"/></symbol>
+  <symbol id="i-pasta" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></symbol>
+  <symbol id="i-alerta" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4M12 17h.01"/></symbol>
+  <symbol id="i-sair" viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"/></symbol>
+</svg>
+
+<div class="app" id="app">
+  <aside class="trilho" id="trilho" aria-label="Navegação da Central Geral">
+    <div class="marca"><span class="orbe" aria-hidden="true"></span><span><b>Central Geral</b><small>IA Pontual, base das centrais</small></span></div>
+    <nav id="nav"></nav>
+    <div class="trilho-fim">
+      <div class="eu"><span class="avatar" aria-hidden="true">P</span><span><b>Paulo</b><small>Superadministrador</small></span></div>
+    </div>
+  </aside>
+
+  <div class="palco">
+    <header class="barra">
+      <button type="button" class="icone abrir-menu" id="abrir-menu" aria-label="Abrir o menu" aria-controls="trilho" aria-expanded="false"><svg class="ic"><use href="#i-menu"/></svg></button>
+      <div class="barra-titulo"><div class="migalha" id="migalha"></div><h1 id="titulo"></h1></div>
+      <div class="busca">
+        <svg class="ic"><use href="#i-lupa"/></svg>
+        <input id="busca" type="search" autocomplete="off" placeholder="Ir para…" aria-label="Procurar uma tela" aria-controls="busca-lista">
+        <kbd>Ctrl K</kbd>
+        <div class="busca-lista" id="busca-lista" role="listbox" hidden></div>
+      </div>
+      <span class="chip proto" title="Números e nomes de exemplo">Protótipo, dados de exemplo</span>
+    </header>
+    <main class="vista" id="vista" tabindex="-1"></main>
+  </div>
+</div>
+
+<dialog id="dlg-central" aria-labelledby="dlg-central-t">
+  <form method="dialog" id="form-central">
+    <header><h2 id="dlg-central-t">Conectar uma nova central</h2><button type="button" class="icone" data-fechar aria-label="Fechar"><svg class="ic"><use href="#i-x"/></svg></button></header>
+    <div id="form-central-campos">
+      <label class="rot">Nome da central<input class="campo" id="nc-nome" required maxlength="40" placeholder="Central de Cobrança"></label>
+      <label class="rot">Endereço no computador da Central<input class="campo" id="nc-porta" required inputmode="numeric" pattern="[0-9]{4,5}" placeholder="5110"></label>
+      <fieldset style="border:0;padding:0;display:grid;gap:8px"><legend class="rot" style="margin-bottom:6px">O que ela pode pedir à IA</legend>
+        <div class="escopos" id="nc-escopos"></div>
+      </fieldset>
+    </div>
+    <div id="form-central-chave" hidden></div>
+    <footer><button type="button" class="btn claro" data-fechar>Cancelar</button><button type="submit" class="btn" id="nc-enviar">Gerar a chave</button></footer>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+{
+/* ================================================================ dados de exemplo */
+const ESCOPOS = {
+  'ia.responder': 'Responder conversa', 'ia.intencao': 'Descobrir a intenção', 'ia.ficha': 'Montar a ficha',
+  'conhecimento.ler': 'Ler o conhecimento', 'conversas.registrar': 'Registrar conversas', 'auth.eu': 'Login único',
+  'uso.ler': 'Ver o próprio gasto', 'rh.avaliar': 'Avaliar candidata', 'rh.persona': 'Persona do RH', 'rh.curriculo': 'Ler currículo'
+};
+const BASE = {
+  centrais: [
+    { id: 'ti', nome: 'Central do TI', papel: 'Computadores, Terminal e equipe', end: '127.0.0.1:5080', rede: '192.168.0.128:5080 (não muda)', schema: 'ti', estado: 'ok', versao: '2026.1203', chave: 'cgk_ti_••••7Q2m', escopos: ['ia.responder', 'conversas.registrar', 'conhecimento.ler', 'auth.eu', 'uso.ler'], pedidos: 1284, gasto: 4.10, teto: 15, tempo: '1,8 s', icone: 'monitor', cor: '' },
+    { id: 'social', nome: 'Central de Rede Social', papel: 'Instagram, Messenger e TikTok', end: '127.0.0.1:5100', rede: 'só a entrada de mensagens, por túnel', schema: 'social', estado: 'obra', versao: 'em construção', chave: 'ainda não criada', escopos: ['ia.responder', 'ia.intencao', 'ia.ficha', 'conhecimento.ler', 'conversas.registrar', 'auth.eu'], pedidos: 0, gasto: 0, teto: 20, tempo: '—', icone: 'balao', cor: 'v' },
+    { id: 'rh', nome: 'Central de RH', papel: 'Candidatas e seleção, sistema do Erick', end: 'PC do Erick (Node + TypeScript)', rede: 'rede interna, com cofre de tokens', schema: 'rh', estado: 'ok', versao: 'E1 a E11', chave: 'rhk_••••', escopos: ['rh.avaliar', 'rh.persona', 'rh.curriculo', 'auth.eu'], pedidos: 37, gasto: 1.20, teto: 10, tempo: '6,4 s', icone: 'pessoas', cor: 'g' }
+  ],
+  internoGasto: 6.30,
+  revogadas: [],
+  acessos: {
+    'Paulo (superadmin)': { geral: true, neural: true, ti: true, social: true, rh: true },
+    'Administração (admin)': { geral: true, neural: true, ti: true, social: true, rh: false },
+    'Erick (RH)': { geral: false, neural: false, ti: false, social: false, rh: true },
+    'Atendentes (12)': { geral: false, neural: false, ti: false, social: true, rh: false }
+  },
+  tarefas: {},
+  decisoes: {}
+};
+const ATIVIDADE = [
+  ['14:52', 'ti', 'Responder conversa', 'PC-07, WhatsApp aberto, convênio SIAPE', '1,6 s'],
+  ['14:51', 'rh', 'Avaliar candidata', 'Fase 2, teste situacional', '7,9 s'],
+  ['14:49', 'ti', 'Registrar conversa', '3 conversas para a análise diária', '0,2 s'],
+  ['14:47', 'geral', 'Agente do CRM', 'Resposta sugerida, esperando aprovação', '2,1 s'],
+  ['14:44', 'ti', 'Login único', 'Administração entrou na Central do TI', '0,1 s'],
+  ['14:40', 'social', 'Teste de homologação', 'Instagram: conversa simulada, ficha montada', '2,8 s'],
+  ['14:38', 'ti', 'Buscar no conhecimento', '"portabilidade INSS taxa"', '0,3 s'],
+  ['14:31', 'rh', 'Ler currículo', 'PDF de 2 páginas', '4,2 s']
+];
+const ROTAS = [
+  { m: 'POST', p: '/ia/responder', e: 'ia.responder', quem: 'TI, Rede Social', d: 'Recebe a conversa e o canal; devolve a resposta no jeito da Pontual, com a confiança e se deve passar para uma pessoa.',
+    req: { canal: 'instagram', atendente: null, conversa: [{ de: 'cliente', texto: 'Oi, sou aposentada do INSS, ainda dá pra pegar empréstimo?' }], contexto: { convenio: null } },
+    res: { resposta: 'Oi! Dá sim 😊 Para eu ver as melhores condições, me diz: o benefício é aposentadoria ou pensão?', confianca: 0.91, passarParaPessoa: false, convenio: 'INSS', gasto: { tokens: 1840 } } },
+  { m: 'POST', p: '/ia/intencao', e: 'ia.intencao', quem: 'Rede Social, TI', d: 'Lê a conversa e diz o que o cliente quer e de qual convênio ele é.',
+    req: { conversa: '…' }, res: { intencao: 'emprestimo_novo', convenio: 'INSS', certeza: 0.88, faltaSaber: ['telefone'] } },
+  { m: 'POST', p: '/ia/ficha', e: 'ia.ficha', quem: 'Rede Social', d: 'Monta a ficha do cliente para quem vai fechar a venda.',
+    req: { conversaId: 'ig_88412' }, res: { nome: 'Maria (exemplo)', canal: 'instagram', convenio: 'INSS', quer: 'Empréstimo novo', contato: '(61) 9 0000-0000', urgencia: 'alta', resumo: 'Aposentada, quer valor para reforma, pediu retorno hoje.' } },
+  { m: 'GET', p: '/conhecimento/busca?q=', e: 'conhecimento.ler', quem: 'Todas', d: 'Busca na base, nos roteiros e nos exemplos reais (busca semântica local, sem custo).',
+    req: null, res: { itens: [{ tipo: 'roteiro', titulo: 'Portabilidade INSS', trecho: '…', semelhanca: 0.93 }] } },
+  { m: 'GET', p: '/convenios', e: 'conhecimento.ler', quem: 'Todas', d: 'Convênios com roteiros e ranking.',
+    req: null, res: { convenios: ['INSS', 'SIAPE', 'Forças', 'CLT', 'FGTS', 'Governos', 'Prefeituras'] } },
+  { m: 'POST', p: '/conversas', e: 'conversas.registrar', quem: 'TI, Rede Social', d: 'Entrega conversas para a análise diária. Nada vira conhecimento sem aprovação.',
+    req: { origem: 'PC-07', conversas: ['…'] }, res: { recebidas: 3, fila: 'analise-diaria' } },
+  { m: 'GET', p: '/auth/eu', e: 'auth.eu', quem: 'Todas', d: 'Confere o login da pessoa e devolve o papel dela em cada central.',
+    req: null, res: { nome: 'Paulo', papel: 'superadmin', centrais: ['geral', 'neural', 'ti', 'social', 'rh'] } },
+  { m: 'GET', p: '/uso?periodo=hoje', e: 'uso.ler', quem: 'Todas', d: 'Quanto a central gastou e quanto falta para o teto.',
+    req: null, res: { central: 'ti', gasto: 4.10, teto: 15, moeda: 'USD' } }
+];
+const AGENTES = [
+  { nome: 'Assistente do Terminal', quem: 'Central do TI', estado: 'ok', d: 'A IA por cima da tela da atendente, com a tela e o WhatsApp aberto.', pedidos: 1102 },
+  { nome: 'Agente do CRM', quem: 'Própria Central Geral', estado: 'ok', d: 'Sugere respostas no CRM; a atendente aprova.', pedidos: 214 },
+  { nome: 'Clientes perdidos', quem: 'Própria Central Geral', estado: 'ok', d: 'Lê a conversa inteira e só sugere retomar se a Pontual deve algo.', pedidos: 46 },
+  { nome: 'Funil de atendimento', quem: 'Própria Central Geral', estado: 'off', d: 'Saudação por tipo de tráfego e convênio. Publicado desligado.', pedidos: 0 },
+  { nome: 'Agente de RH', quem: 'Central de RH', estado: 'ok', d: 'Persona, avaliações das 3 fases e leitura de currículo.', pedidos: 37 },
+  { nome: 'Atendimento nas redes', quem: 'Central de Rede Social', estado: 'novo', d: 'Conversa no Instagram, Messenger e TikTok até descobrir o que o cliente quer.', pedidos: 0 }
+];
+const RAMOS = [
+  ['Manual de comunicação', 'Manual'], ['Base de conhecimento', 'Base'], ['Roteiros', 'Roteiros'], ['Convênios', 'Convênios'],
+  ['Exemplos reais', 'Exemplos'], ['Atendentes', 'Atendentes'], ['Sistemas da Pontual', 'Sistemas'], ['Agente RH', 'RH'], ['Centrais conectadas', 'Centrais']
+];
+const ETAPAS = [
+  { t: 'Decidir e abrir as contas', tarefas: ['Responder as decisões pendentes', 'Conferir Página do Facebook, Instagram profissional e TikTok de empresa', 'Criar o app da Meta e pedir a revisão das permissões de mensagem', 'Confirmar se o TikTok libera a API de mensagens para a Pontual'], ok: 'As decisões estão escritas e as contas existem.' },
+  { t: 'Escrever o cardápio da API', tarefas: ['Documentar entrada, saída e erros de cada pedido', 'Criar as chaves por central, no molde da chave do RH', 'Contar o gasto da IA separado por central'], ok: 'O documento existe e o painel mostra o gasto por central.' },
+  { t: 'Tirar a Central Neural de dentro da Central do TI', tarefas: ['Criar o serviço da Central Geral na porta 5090, com o espaço neural no banco', 'Central do TI passa a pedir tudo à Central Geral por API', 'Testar na homologação com a estrutura real da base', 'Publicar na produção com backup e caminho de volta'], ok: 'As atendentes usam o assistente sem notar diferença; o Terminal não precisou de versão nova.' },
+  { t: 'Login único e painel geral', tarefas: ['Central Geral confere o login de todas as centrais', 'Painel com situação, versão e gasto de cada central', 'Erick troca o endereço da Central Neural no RH'], ok: 'Uma pessoa entra uma vez e abre todas as centrais que pode ver.' },
+  { t: 'Rede Social: Messenger e Instagram com aprovação', tarefas: ['Criar o serviço da Central de Rede Social, com o espaço social no banco', 'Abrir só a entrada de mensagens por um túnel seguro', 'Caixa de entrada, "Assumir conversa" e IA sugerindo com aprovação'], ok: 'Mensagens reais chegam, a IA sugere e uma pessoa aprova cada resposta.' },
+  { t: 'Ficha do cliente e entrega', tarefas: ['IA monta a ficha quando descobre o que o cliente quer', 'Ficha vai para o destino decidido (CRM, WhatsApp ou fila)', 'Números: quantos viraram ficha e quantos viraram venda'], ok: 'A ficha chega a quem vai fechar, sem copiar e colar.' },
+  { t: 'IA respondendo sozinha onde é seguro', tarefas: ['Liberar resposta automática só nos assuntos em que ela acertou', 'Baixa confiança continua indo para uma pessoa'], ok: 'A taxa de acerto aprovada pelo dono foi atingida em cada assunto liberado.' },
+  { t: 'TikTok', tarefas: ['Ligar o TikTok se o acesso foi confirmado', 'Sem API de mensagens: avaliar comentários e anúncios de captação'], ok: 'As conversas do TikTok entram na mesma caixa de entrada.' }
+];
+const DECISOES = [
+  { id: 'destino', t: 'Para onde vai a ficha do cliente?', d: 'Depois que a IA descobre o que o cliente quer.', o: ['Lead no CRM', 'WhatsApp de uma atendente', 'Fila na Central de Rede Social'], rec: 0 },
+  { id: 'modo', t: 'A IA começa respondendo sozinha?', d: 'Nas redes sociais, no primeiro mês.', o: ['Só sugere, uma pessoa aprova', 'Responde sozinha desde o início'], rec: 0 },
+  { id: 'quem', t: 'Quem usa a Central de Rede Social?', d: 'Quem pode ver e assumir conversas.', o: ['Só admin e superadmin', 'Admin e atendentes'], rec: 1 },
+  { id: 'porta', t: 'Porta da Central Geral', d: 'A Central do TI continua na 5080, que os Terminais já usam.', o: ['5090', 'Outra porta'], rec: 0 }
+];
+
+/* ================================================================ estado */
+const CHAVE_LS = 'central-geral-prototipo-v1';
+const clone = o => JSON.parse(JSON.stringify(o));
+let S = clone(BASE);
+try { const s = JSON.parse(localStorage.getItem(CHAVE_LS) || 'null'); if (s && s.centrais) S = Object.assign(clone(BASE), s); } catch (e) {}
+const salvar = () => { try { localStorage.setItem(CHAVE_LS, JSON.stringify(S)); } catch (e) {} };
+
+/* ================================================================ utilidades */
+const $ = s => document.querySelector(s);
+const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const ic = n => `<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const usd = n => 'US$ ' + n.toFixed(2).replace('.', ',');
+const mil = n => n.toLocaleString('pt-BR');
+const SELO = { ok: ['ok', 'No ar'], obra: ['obra', 'Em construção'], novo: ['novo', 'Novo'], off: ['off', 'Desligado'], pausada: ['erro', 'Acesso pausado'] };
+const selo = e => { const [c, t] = SELO[e] || SELO.off; return `<span class="selo ${c}">${t}</span>`; };
+const nomeCentral = id => id === 'geral' ? 'Central Geral' : (S.centrais.find(c => c.id === id) || {}).nome || id;
+let toastT;
+const toast = t => { const el = $('#toast'); el.textContent = t; el.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 2600); };
+const copiar = async t => { try { await navigator.clipboard.writeText(t); toast('Copiado.'); } catch (e) { toast('Não deu para copiar; selecione o texto.'); } };
+const observadores = [];
+const desenhar = (svg, fn) => { const ro = new ResizeObserver(() => fn(svg)); ro.observe(svg); observadores.push(ro); };
+
+/* ================================================================ telas */
+const TELAS = [
+  { g: 'Central Geral' },
+  { id: 'visao', n: 'Visão geral', i: 'grade', sub: 'Central Geral' },
+  { id: 'centrais', n: 'Centrais conectadas', i: 'elo', sub: 'Central Geral', badge: () => { const n = S.centrais.filter(c => c.estado === 'obra').length; return n ? [String(n), ''] : null; } },
+  { id: 'chaves', n: 'Chaves de API', i: 'chave', sub: 'Central Geral' },
+  { id: 'gasto', n: 'Gasto da IA', i: 'moeda', sub: 'Central Geral' },
+  { id: 'acessos', n: 'Login único e acessos', i: 'pessoas', sub: 'Central Geral' },
+  { id: 'registro', n: 'Registro de pedidos', i: 'lista', sub: 'Central Geral' },
+  { g: 'Central Neural' },
+  { id: 'cerebro', n: 'Cérebro Neural', i: 'cerebro', sub: 'Central Neural' },
+  { id: 'agentes', n: 'Agentes da IA', i: 'robo', sub: 'Central Neural', badge: () => ['novo', 'novo'] },
+  { id: 'api', n: 'Cardápio da API', i: 'codigo', sub: 'Central Neural' },
+  { g: 'Projeto' },
+  { id: 'arquitetura', n: 'Arquitetura', i: 'camadas', sub: 'Projeto' },
+  { id: 'etapas', n: 'Implantação', i: 'bandeira', sub: 'Projeto' },
+  { id: 'decisoes', n: 'Decisões pendentes', i: 'duvida', sub: 'Projeto', badge: () => { const n = DECISOES.filter(d => S.decisoes[d.id] == null).length; return n ? [String(n), ''] : null; } }
+];
+const telaPor = id => TELAS.find(t => t.id === id);
+
+function montarNav(atual) {
+  $('#nav').innerHTML = TELAS.map(t => {
+    if (t.g) return `<div class="grupo">${t.g}</div>`;
+    const b = t.badge && t.badge();
+    return `<a href="#${t.id}" ${t.id === atual ? 'aria-current="page"' : ''}>${ic(t.i)}<span>${t.n}</span>${b ? `<em class="${b[1]}">${b[0]}</em>` : ''}</a>`;
+  }).join('');
+}
+
+const R = {};
+
+/* ---------- Visão geral */
+R.visao = () => {
+  const ativas = S.centrais.filter(c => c.estado === 'ok').length;
+  const pedidos = S.centrais.reduce((a, c) => a + c.pedidos, 0);
+  const gasto = S.centrais.reduce((a, c) => a + c.gasto, 0) + S.internoGasto;
+  const teto = S.centrais.reduce((a, c) => a + c.teto, 0) + 20;
+  return `
+  <p class="vista-intro">A Central Geral é a Central Neural fora da Central do TI: guarda a IA Pontual e o que ela sabe, e as outras centrais pedem a ela por API. Aqui se vê, numa tela, quem está ligado e quanto cada uma usa.</p>
+  <div class="kpis">
+    <div class="cartao kpi"><small>Centrais no ar</small><b>${ativas} de ${S.centrais.length}</b><span>${S.centrais.length - ativas} em construção</span></div>
+    <div class="cartao kpi"><small>Pedidos à IA hoje</small><b>${mil(pedidos)}</b><span class="sobe">+12% sobre ontem</span></div>
+    <div class="cartao kpi"><small>Gasto da IA hoje</small><b class="num">${usd(gasto)}</b><span>${Math.round(gasto / teto * 100)}% do teto do dia</span></div>
+    <div class="cartao kpi"><small>Resposta mais lenta (95%)</small><b>2,4 s</b><span>meta: até 4 s</span></div>
+  </div>
+  <div class="grade g-lado">
+    <section class="cartao">
+      <header><h2>Quem fala com a Central Geral</h2><span class="selo ok">Tudo respondendo</span></header>
+      <div class="fig"><svg id="topo" role="img" aria-label="Diagrama: Central do TI, Central de Rede Social e Central de RH pedem à Central Geral por API; a Central Geral lê o CRM, o Nexus, o SIAPE e o modelo de IA."></svg></div>
+      <div class="legenda"><span><i></i>API com chave: a central pede</span><span><i class="lei"></i>Leitura: a Central Geral consulta</span></div>
+    </section>
+    <section class="cartao">
+      <header><h2>Atividade agora</h2><a class="btn claro p" href="#registro">Ver tudo</a></header>
+      <ul class="feed">${ATIVIDADE.slice(0, 6).map(a => `<li><time>${a[0]}</time><span><b>${esc(a[2])}</b> · ${esc(nomeCentral(a[1]))}<small>${esc(a[3])}</small></span></li>`).join('')}</ul>
+    </section>
+  </div>
+  <section class="cartao">
+    <header><h2>Centrais</h2><a class="btn claro p" href="#centrais">Gerenciar</a></header>
+    <div class="tabela"><table>
+      <thead><tr><th>Central</th><th>Situação</th><th>Endereço interno</th><th>Versão</th><th class="d">Pedidos hoje</th><th class="d">Gasto hoje</th><th class="d">Tempo (95%)</th></tr></thead>
+      <tbody>${S.centrais.map(c => `<tr><td><b>${esc(c.nome)}</b><small>${esc(c.papel)}</small></td><td>${selo(S.revogadas.includes(c.id) ? 'pausada' : c.estado)}</td><td><code>${esc(c.end)}</code></td><td>${esc(c.versao)}</td><td class="d num">${mil(c.pedidos)}</td><td class="d num">${usd(c.gasto)}</td><td class="d num">${c.tempo}</td></tr>`).join('')}
+      <tr><td><b>Rotinas da própria Central Geral</b><small>Análise diária, agente do CRM, clientes perdidos</small></td><td>${selo('ok')}</td><td><code>127.0.0.1:5090</code></td><td>2026.1203</td><td class="d num">260</td><td class="d num">${usd(S.internoGasto)}</td><td class="d num">2,1 s</td></tr></tbody>
+    </table></div>
+  </section>`;
+};
+function desenharTopo(svg) {
+  const W = svg.clientWidth, H = svg.clientHeight; if (!W || !H) return;
+  const estreito = W < 600;
+  const cons = S.centrais.map(c => ({ n: estreito ? c.nome.replace('Central de ', '').replace('Central do ', '') : c.nome, s: c.estado === 'ok' ? 'no ar' : 'em construção', cor: c.estado === 'ok' ? 'var(--verde)' : 'var(--ambar)' }));
+  cons.push({ n: estreito ? 'Próxima' : 'Próxima central', s: 'conectar', cor: 'var(--apagado)', vaga: true });
+  const fontes = [{ n: 'CRM', s: 'PontualConsig' }, { n: 'Nexus', s: 'consulta de CPF' }, { n: 'SIAPE', s: 'valor liberado' }, { n: 'Modelo de IA', s: 'nuvem, com saldo' }];
+  const cx = W / 2, cy = H / 2, r = Math.min(70, H * 0.17, W * 0.14);
+  let nos = [], fs = [];
+  if (!estreito) {
+    const w = Math.min(220, Math.max(184, W * 0.27)), h = 54, passo = (H - 40) / 4;
+    nos = cons.map((c, i) => ({ ...c, x: 16, y: 20 + passo * i + (passo - h) / 2, w, h }));
+    fs = fontes.map((c, i) => ({ ...c, x: W - 16 - w * 0.78, y: 20 + passo * i + (passo - h) / 2, w: w * 0.78, h }));
+  } else {
+    const w = (W - 44) / 2, h = 50;
+    nos = cons.map((c, i) => ({ ...c, x: 16 + (i % 2) * (w + 12), y: 14 + Math.floor(i / 2) * (h + 10), w, h }));
+    fs = fontes.map((c, i) => ({ ...c, x: 16 + (i % 2) * (w + 12), y: H - 14 - (2 - Math.floor(i / 2)) * (h + 10) + 10, w, h }));
+  }
+  const borda = (n, alvoX, alvoY) => estreito ? [n.x + n.w / 2, alvoY < n.y ? n.y : n.y + n.h] : [alvoX > n.x ? n.x + n.w : n.x, n.y + n.h / 2];
+  const linha = (n, classe, cor, tra) => {
+    const [x1, y1] = borda(n, cx, cy); const ang = Math.atan2(y1 - cy, x1 - cx); const x2 = cx + Math.cos(ang) * (r + 6), y2 = cy + Math.sin(ang) * (r + 6);
+    const c = estreito ? `M${x1},${y1} C${x1},${(y1 + y2) / 2} ${x2},${(y1 + y2) / 2} ${x2},${y2}` : `M${x1},${y1} C${(x1 + x2) / 2},${y1} ${(x1 + x2) / 2},${y2} ${x2},${y2}`;
+    return `<path d="${c}" fill="none" stroke="${cor}" stroke-width="2" ${tra ? 'stroke-dasharray="5 6"' : ''} opacity="${n.vaga ? 0.35 : 0.8}"/>${classe ? `<path class="${classe}" d="${c}" fill="none" stroke="#e8fbff" stroke-width="2.4" stroke-linecap="round"/>` : ''}`;
+  };
+  const caixa = (n, fonte) => `<g><rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="12" fill="${fonte ? 'rgba(155,140,255,0.06)' : '#111a2c'}" stroke="${n.vaga ? 'rgba(120,170,255,0.35)' : fonte ? 'rgba(155,140,255,0.4)' : 'rgba(79,216,255,0.4)'}" ${n.vaga ? 'stroke-dasharray="5 5"' : ''}/>
+    ${fonte ? '' : `<circle cx="${n.x + 16}" cy="${n.y + n.h / 2}" r="4.5" fill="${n.cor}"/>`}
+    <text x="${n.x + (fonte ? 14 : 28)}" y="${n.y + n.h / 2 - 3}" fill="${n.vaga ? '#a3b3cd' : '#e6eefb'}" font-size="13.5" font-weight="600" style="stroke:#111a2c">${esc(n.n)}</text>
+    <text x="${n.x + (fonte ? 14 : 28)}" y="${n.y + n.h / 2 + 14}" fill="#8da0bf" font-size="12" style="stroke:#111a2c">${esc(n.s)}</text></g>`;
+  svg.innerHTML = `<defs><radialGradient id="nucleo"><stop offset="0" stop-color="#e8fbff" stop-opacity=".95"/><stop offset=".25" stop-color="#4fd8ff" stop-opacity=".55"/><stop offset=".7" stop-color="#2f7bff" stop-opacity=".12"/><stop offset="1" stop-color="#2f7bff" stop-opacity="0"/></radialGradient></defs>
+    ${nos.map((n, i) => linha(n, n.vaga ? '' : (cons[i].s === 'no ar' ? 'fluxo' : ''), n.vaga ? 'rgba(120,170,255,0.5)' : '#4fd8ff', n.vaga)).join('')}
+    ${fs.map(n => linha(n, '', '#9b8cff', true)).join('')}
+    <circle cx="${cx}" cy="${cy}" r="${r * 1.55}" fill="url(#nucleo)"/>
+    <circle cx="${cx}" cy="${cy}" r="${r}" fill="#0b1426" stroke="#4fd8ff" stroke-opacity=".55" stroke-width="1.5"/>
+    <text x="${cx}" y="${cy - 2}" text-anchor="middle" fill="#e6eefb" font-size="${r > 55 ? 15 : 13}" font-weight="600" style="font-family:Sora,Inter,sans-serif;stroke:#0b1426">Central Geral</text>
+    <text x="${cx}" y="${cy + 16}" text-anchor="middle" fill="#4fd8ff" font-size="12" style="stroke:#0b1426">IA Pontual</text>
+    ${nos.map(n => caixa(n, false)).join('')}${fs.map(n => caixa(n, true)).join('')}`;
+}
+
+/* ---------- Centrais conectadas */
+R.centrais = () => `
+  <p class="vista-intro">Cada central é um programa separado, com porta própria, rodando como serviço do Windows no computador da Central. Ela só fala com a Central Geral pela chave dela e só pode pedir o que está liberado.</p>
+  <div class="grade g3">${S.centrais.map(c => {
+    const pausada = S.revogadas.includes(c.id);
+    return `<article class="cartao central-cartao">
+      <div class="topo"><span class="sinal ${c.cor}">${ic(c.icone)}</span><div style="flex:1"><h3>${esc(c.nome)}</h3><p>${esc(c.papel)}</p></div>${selo(pausada ? 'pausada' : c.estado)}</div>
+      <dl class="fatos">
+        <dt>Interno</dt><dd><code>${esc(c.end)}</code></dd>
+        <dt>Na rede</dt><dd>${esc(c.rede)}</dd>
+        <dt>Banco</dt><dd>espaço <code>${esc(c.schema)}</code>, usuário próprio</dd>
+        <dt>Chave</dt><dd><code>${esc(c.chave)}</code></dd>
+        <dt>Pode pedir</dt><dd class="escopos">${c.escopos.map(e => `<code title="${esc(ESCOPOS[e] || e)}">${esc(e)}</code>`).join('')}</dd>
+      </dl>
+      <footer>${c.estado === 'obra' ? `<a class="btn p" href="#etapas">Ver etapas</a>` : `<button type="button" class="btn claro p" data-acao="trocar" data-id="${c.id}">Trocar chave</button><button type="button" class="btn perigo p" data-acao="pausar" data-id="${c.id}">${pausada ? 'Religar acesso' : 'Pausar acesso'}</button>`}</footer>
+    </article>`; }).join('')}
+    <button type="button" class="cartao central-cartao nova" id="nova-central">${ic('mais')}<b style="color:var(--texto)">Conectar nova central</b><span>Gera a chave e escolhe o que ela pode pedir</span></button>
+  </div>
+  <div class="aviso">${ic('alerta')}<span><b>Criar o serviço de cada central nova exige o administrador uma vez.</b> A Central roda como SISTEMA; depois disso, as atualizações seguem pela tarefa de sempre.</span></div>`;
+
+/* ---------- Chaves */
+R.chaves = () => `
+  <p class="vista-intro">Cada central tem uma chave própria. A chave aparece uma vez só, ao ser criada, e fica guardada apenas como resumo (hash). Trocar ou pausar uma chave não mexe nas outras centrais.</p>
+  <section class="cartao"><header><h2>Chaves ativas</h2><button type="button" class="btn p" id="nova-chave">${ic('mais')}Nova chave</button></header>
+  <div class="tabela"><table>
+    <thead><tr><th>Central</th><th>Prefixo</th><th>Pode pedir</th><th>Último uso</th><th>Situação</th><th></th></tr></thead>
+    <tbody>${S.centrais.filter(c => c.estado !== 'obra').map((c, i) => {
+      const p = S.revogadas.includes(c.id);
+      return `<tr><td><b>${esc(c.nome)}</b></td><td><code>${esc(c.chave)}</code></td><td>${c.escopos.length} permissões</td><td class="num">${['há 12 s', 'há 2 min', 'há 1 h'][i] || 'agora'}</td><td>${selo(p ? 'pausada' : 'ok')}</td><td class="d"><button type="button" class="btn perigo p" data-acao="pausar" data-id="${c.id}">${p ? 'Religar' : 'Pausar'}</button></td></tr>`; }).join('')}</tbody>
+  </table></div></section>
+  <section class="cartao"><header><h2>Como uma central se identifica</h2><p>Todo pedido leva a chave e quem está pedindo. A Central Geral nunca chama as centrais de volta.</p></header>
+  <div class="corpo"><pre>POST /api/geral/v1/ia/responder
+Authorization: Bearer cgk_ti_••••••••••••
+X-Central: ti
+X-Origem: PC-07 / atendente 14
+X-Pedido: 6f1c2a90-…</pre></div></section>`;
+
+/* ---------- Gasto */
+R.gasto = () => {
+  const linhas = [...S.centrais.map(c => ({ n: c.nome, g: c.gasto, t: c.teto, id: c.id })), { n: 'Rotinas da Central Geral', g: S.internoGasto, t: 20, id: 'geral' }];
+  const max = Math.max(...linhas.map(l => l.g), 1);
+  return `
+  <p class="vista-intro">O saldo da IA é um só, mas cada central gasta pela própria chave. Assim dá para ver quem gasta o quê e pôr um teto por dia. Ao chegar no teto, a central recebe "limite do dia" e a IA para só nela.</p>
+  <div class="grade g2">
+    <section class="cartao"><header><h2>Gasto de hoje por central</h2></header><div class="corpo barras">
+      ${linhas.map(l => `<div class="barra-linha"><span>${esc(l.n)}</span><div class="trilha"><i style="width:${(l.g / max * 100).toFixed(1)}%"></i></div><span class="num" style="text-align:right">${usd(l.g)}</span></div>`).join('')}
+    </div></section>
+    <section class="cartao"><header><h2>Teto por dia</h2><p>Arraste para mudar. O medidor mostra quanto do teto já foi usado hoje.</p></header><div class="corpo" id="tetos">
+      ${linhas.filter(l => l.id !== 'geral').map(l => { const pct = l.t ? Math.min(100, l.g / l.t * 100) : 0; return `<div class="teto"><label for="teto-${l.id}">${esc(l.n)}</label><b class="num" id="tv-${l.id}">${usd(l.t)}</b><input type="range" id="teto-${l.id}" data-id="${l.id}" min="1" max="50" step="1" value="${l.t}"><div class="trilha" style="grid-column:1/-1"><i id="tm-${l.id}" class="${pct > 80 ? 'alto' : ''}" style="width:${pct.toFixed(1)}%"></i></div></div>`; }).join('')}
+    </div></section>
+  </div>`;
+};
+
+/* ---------- Acessos */
+const COLS = [['geral', 'Central Geral'], ['neural', 'Central Neural'], ['ti', 'Central do TI'], ['social', 'Rede Social'], ['rh', 'Central de RH']];
+R.acessos = () => `
+  <p class="vista-intro">A pessoa entra uma vez, na Central Geral. Ela diz a cada central quem é a pessoa e o que pode ver. A Central Neural continua só para admin e superadmin.</p>
+  <section class="cartao"><header><h2>Quem abre o quê</h2><p>Marque para liberar. A mudança vale na próxima vez que a pessoa abrir a central.</p></header>
+  <div class="tabela"><table>
+    <thead><tr><th>Pessoa ou grupo</th>${COLS.map(c => `<th>${c[1]}</th>`).join('')}</tr></thead>
+    <tbody>${Object.entries(S.acessos).map(([p, a]) => `<tr><td><b>${esc(p)}</b></td>${COLS.map(([k, n]) => `<td><label class="marcar"><input type="checkbox" data-pessoa="${esc(p)}" data-central="${k}" ${a[k] ? 'checked' : ''} ${(k === 'neural' && /Atendentes|Erick/.test(p)) ? 'disabled title="Só admin e superadmin"' : ''}><span class="sr" hidden>${esc(n)}</span></label></td>`).join('')}</tr>`).join('')}</tbody>
+  </table></div></section>`;
+
+/* ---------- Registro */
+let filtroReg = 'todas';
+R.registro = () => `
+  <p class="vista-intro">Cada pedido fica anotado: qual central, o quê, de onde e quanto tempo levou. É por aqui que se descobre quem gastou e o que deu errado.</p>
+  <div class="filtros" role="group" aria-label="Filtrar por central">${[['todas', 'Todas'], ['ti', 'Central do TI'], ['social', 'Rede Social'], ['rh', 'Central de RH'], ['geral', 'Central Geral']].map(([k, n]) => `<button type="button" class="filtro" data-filtro="${k}" aria-pressed="${filtroReg === k}">${n}</button>`).join('')}</div>
+  <section class="cartao"><div class="tabela"><table>
+    <thead><tr><th>Hora</th><th>Central</th><th>Pedido</th><th>Detalhe</th><th class="d">Tempo</th></tr></thead>
+    <tbody>${(ATIVIDADE.filter(a => filtroReg === 'todas' || a[1] === filtroReg).map(a => `<tr><td class="num">${a[0]}</td><td>${esc(nomeCentral(a[1]))}</td><td><b>${esc(a[2])}</b></td><td>${esc(a[3])}</td><td class="d num">${a[4]}</td></tr>`).join('')) || `<tr><td colspan="5" class="vazio">Nenhum pedido dessa central hoje.</td></tr>`}</tbody>
+  </table></div></section>`;
+
+/* ---------- Cérebro */
+R.cerebro = () => `
+  <p class="vista-intro">O Cérebro Neural continua igual ao de hoje: núcleo da IA e os ramos do que ela sabe. Ganha um ramo novo, <b>Centrais conectadas</b>, que mostra quem usa a IA e quanto.</p>
+  <section class="cartao"><header><h2>Mapa do que a IA sabe</h2><span class="selo novo">Ramo novo: Centrais conectadas</span></header>
+    <div class="fig" style="min-height:460px"><svg id="mapa" role="img" aria-label="Mapa: núcleo IA Pontual com os ramos Manual de comunicação, Base de conhecimento, Roteiros, Convênios, Exemplos reais, Atendentes, Sistemas da Pontual, Agente RH e o ramo novo Centrais conectadas, com Central do TI, Rede Social e Central de RH."></svg></div>
+  </section>
+  <div class="grade g3">
+    <div class="cartao regra"><b>Nada muda para quem já usa</b><span>Roteiros, base, exemplos reais, aprendizado e aprovação continuam nos mesmos lugares.</span></div>
+    <div class="cartao regra"><b>Uma IA para todas as centrais</b><span>O que a Pontual ensina vale ao mesmo tempo no Terminal, nas redes sociais e no RH.</span></div>
+    <div class="cartao regra"><b>Conhecimento só com aprovação</b><span>Conversas das redes sociais entram na análise, mas nada vira conhecimento sem alguém aprovar.</span></div>
+  </div>`;
+function desenharMapa(svg) {
+  const W = svg.clientWidth, H = svg.clientHeight; if (!W || !H) return;
+  const estreito = W < 620, cx = W / 2, cy = H / 2, rx = W * (estreito ? 0.34 : 0.33), ry = H * 0.36;
+  let out = '';
+  const pts = RAMOS.map((r, i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / RAMOS.length; return { r, a, x: cx + Math.cos(a) * rx, y: cy + Math.sin(a) * ry, novo: i === RAMOS.length - 1 }; });
+  pts.forEach(p => { out += `<path d="M${cx},${cy} Q${(cx + p.x) / 2 + (p.y - cy) * 0.12},${(cy + p.y) / 2 - (p.x - cx) * 0.12} ${p.x},${p.y}" fill="none" stroke="${p.novo ? '#9b8cff' : 'rgba(79,216,255,0.45)'}" stroke-width="${p.novo ? 2.4 : 1.5}"/>`; });
+  const novo = pts[pts.length - 1];
+  const filhos = S.centrais.map((c, i) => { const a = novo.a + (i - 1) * 0.62; return { n: estreito ? c.nome.replace(/Central d[eo] /, '') : c.nome, x: novo.x + Math.cos(a) * Math.min(120, W * 0.16), y: novo.y + Math.sin(a) * Math.min(95, H * 0.2) }; });
+  filhos.forEach(f => { out += `<line x1="${novo.x}" y1="${novo.y}" x2="${f.x}" y2="${f.y}" stroke="#9b8cff" stroke-opacity=".6" stroke-width="1.4"/>`; });
+  out += `<circle cx="${cx}" cy="${cy}" r="62" fill="url(#nucleo2)"/><circle cx="${cx}" cy="${cy}" r="44" fill="#0b1426" stroke="#4fd8ff" stroke-opacity=".6"/><text x="${cx}" y="${cy + 4}" text-anchor="middle" fill="#e6eefb" font-size="13" font-weight="600" style="stroke:#0b1426">IA Pontual</text>`;
+  pts.forEach(p => {
+    const dir = Math.cos(p.a) > 0.25 ? 'start' : Math.cos(p.a) < -0.25 ? 'end' : 'middle';
+    const dx = dir === 'start' ? 13 : dir === 'end' ? -13 : 0, dy = dir === 'middle' ? (Math.sin(p.a) < 0 ? -14 : 22) : 4;
+    out += `<circle cx="${p.x}" cy="${p.y}" r="${p.novo ? 9 : 7}" fill="${p.novo ? '#9b8cff' : '#4fd8ff'}" fill-opacity="${p.novo ? 1 : .85}"/><text x="${p.x + dx}" y="${p.y + dy}" text-anchor="${dir}" fill="${p.novo ? '#c9c1ff' : '#d6e2f5'}" font-size="13" font-weight="${p.novo ? 600 : 500}">${esc(estreito ? p.r[1] : p.r[0])}</text>`;
+  });
+  filhos.forEach(f => { const dir = f.x >= novo.x ? 'start' : 'end'; out += `<circle cx="${f.x}" cy="${f.y}" r="5" fill="#9b8cff"/><text x="${f.x + (dir === 'start' ? 9 : -9)}" y="${f.y + 4}" text-anchor="${dir}" fill="#a3b3cd" font-size="12">${esc(f.n)}</text>`; });
+  svg.innerHTML = `<defs><radialGradient id="nucleo2"><stop offset="0" stop-color="#4fd8ff" stop-opacity=".45"/><stop offset="1" stop-color="#2f7bff" stop-opacity="0"/></radialGradient></defs>` + out;
+}
+
+/* ---------- Agentes */
+R.agentes = () => `
+  <p class="vista-intro">Os agentes moram na Central Geral. Cada um é chamado por uma central e usa a mesma base e o mesmo manual de comunicação.</p>
+  <div class="grade g3">${AGENTES.map(a => `<article class="cartao agente"><div class="linha1"><h3>${esc(a.nome)}</h3>${selo(a.estado)}</div><p>${esc(a.d)}</p><dl><dt>Quem chama</dt><dd>${esc(a.quem)}</dd><dt>Pedidos hoje</dt><dd class="num">${mil(a.pedidos)}</dd></dl></article>`).join('')}</div>`;
+
+/* ---------- API */
+let rotaSel = 0;
+R.api = () => {
+  const r = ROTAS[rotaSel];
+  const json = o => esc(JSON.stringify(o, null, 2));
+  return `
+  <p class="vista-intro">O que as centrais podem pedir à Central Geral. Endereço base: <code>http://127.0.0.1:5090/api/geral/v1</code>. Proposta para a Etapa 1: os nomes podem mudar, a ideia não. As rotas de hoje do RH (<code>/api/v1/rh</code>) continuam valendo.</p>
+  <div class="api">
+    <section class="cartao"><header><h2>Pedidos</h2></header><div class="rotas" role="listbox" aria-label="Pedidos da API">${ROTAS.map((x, i) => `<button type="button" class="rota" role="option" data-rota="${i}" aria-selected="${i === rotaSel}"><span class="met ${x.m.toLowerCase()}">${x.m}</span><code style="background:none;padding:0;color:var(--texto)">${esc(x.p)}</code><small>${esc(x.quem)}</small></button>`).join('')}</div></section>
+    <section class="cartao detalhe-api"><header><span class="met ${r.m.toLowerCase()}">${r.m}</span><h2 class="mono" style="font-size:14px">${esc(r.p)}</h2><p>${esc(r.d)}</p></header>
+      <div class="corpo">
+        <dl class="fatos" style="padding:0"><dt>Permissão</dt><dd><code>${esc(r.e)}</code> ${esc(ESCOPOS[r.e] || '')}</dd><dt>Quem usa</dt><dd>${esc(r.quem)}</dd></dl>
+        ${r.req ? `<div class="bloco-cod"><header><span>Envia</span><button type="button" class="btn claro p" data-copiar="req">${ic('copiar')}Copiar</button></header><pre id="cod-req">${json(r.req)}</pre></div>` : ''}
+        <div class="bloco-cod"><header><span>Recebe</span><button type="button" class="btn claro p" data-copiar="res">${ic('copiar')}Copiar</button></header><pre id="cod-res">${json(r.res)}</pre></div>
+      </div></section>
+  </div>`;
+};
+
+/* ---------- Arquitetura */
+R.arquitetura = () => `
+  <p class="vista-intro">Hoje é um programa só. Depois, uma base (a Central Geral) e centrais separadas que pedem a ela. Tudo no mesmo computador da Central, cada uma no seu endereço.</p>
+  <div class="antes-depois">
+    <section class="cartao"><header><h2>Hoje</h2><span class="selo off">Um programa só</span></header><div class="corpo"><ul>
+      <li>Central do TI, Central Neural, Agente de RH, CRM, Nexus e SIAPE no mesmo programa (porta 5080).</li>
+      <li>Um banco (<code>pontual</code>), com o RH já no seu próprio espaço.</li>
+      <li>Se cai ou atualiza, para tudo junto: Terminais, IA e painel.</li>
+      <li>Toda central nova teria que entrar no mesmo programa.</li></ul></div></section>
+    <section class="cartao"><header><h2>Depois</h2><span class="selo ok">Uma base e várias centrais</span></header><div class="corpo"><ul>
+      <li>Cada central é um serviço do Windows, com porta própria.</li>
+      <li>Só a Central Geral conhece a IA; as outras pedem por API, com chave.</li>
+      <li>Mesmo Postgres, espaços <code>neural</code>, <code>ti</code>, <code>social</code> e <code>rh</code>, cada um com usuário que não lê os outros.</li>
+      <li>Atualizar uma central não derruba as outras.</li></ul></div></section>
+  </div>
+  <section class="cartao"><header><h2>Serviços e endereços</h2></header><div class="tabela"><table>
+    <thead><tr><th>Serviço</th><th>Endereço</th><th>Banco</th><th>Quem acessa de fora</th></tr></thead>
+    <tbody>
+      <tr><td><b>Central Geral</b><small>IA, Central Neural, login único</small></td><td><code>:5090</code></td><td><code>neural</code></td><td>Admins (painel) e centrais (API)</td></tr>
+      <tr><td><b>Central do TI</b><small>Terminais e equipe</small></td><td><code>:5080</code> (não muda)</td><td><code>ti</code></td><td>Terminais, celulares e admins</td></tr>
+      <tr><td><b>Central de Rede Social</b><small>Instagram, Messenger, TikTok</small></td><td><code>:5100</code></td><td><code>social</code></td><td>Equipe; a Meta só na entrada de mensagens, por túnel</td></tr>
+      <tr><td><b>Central de RH</b><small>Sistema do Erick</small></td><td>PC do Erick</td><td><code>rh</code></td><td>Equipe do RH e candidatas</td></tr>
+    </tbody></table></div></section>
+  <section class="cartao"><header><h2>Regras que valem para todas</h2></header><div class="corpo regras">
+    ${[['Só por API', 'Nenhuma central lê o banco de outra.'], ['A Geral não chama ninguém', 'As centrais pedem; quem pede manda junto quem é e de onde vem.'], ['Chave por central', 'Trocar ou cortar uma chave não afeta as outras.'], ['Nada fecha sozinho', 'A IA sugere e monta a ficha; fechar, contratar ou bloquear é de uma pessoa.'], ['Conhecimento com aprovação', 'Nada vira conhecimento da IA sem alguém aprovar.'], ['Tudo registrado', 'Cada pedido: central, quem, quando, quanto gastou.'], ['Terminal intacto', 'A Central do TI repassa para a Geral; o Terminal não precisa de versão nova.'], ['Internet só na porta certa', 'Só a entrada de mensagens das redes fica pública, por túnel com HTTPS.']].map(r => `<div class="regra"><b>${r[0]}</b><span>${r[1]}</span></div>`).join('')}
+  </div></section>`;
+
+/* ---------- Etapas */
+R.etapas = () => {
+  const feitas = (i) => ETAPAS[i].tarefas.filter((_, j) => S.tarefas[i + '.' + j]).length;
+  const tot = ETAPAS.reduce((a, e) => a + e.tarefas.length, 0), fe = ETAPAS.reduce((a, _, i) => a + feitas(i), 0);
+  return `
+  <p class="vista-intro">Cada etapa só começa quando a anterior estiver pronta e aprovada. Tudo passa pela homologação antes da produção, sempre com backup. Marque as tarefas conforme forem ficando prontas.</p>
+  <section class="cartao corpo" style="display:grid;gap:8px"><div style="display:flex;justify-content:space-between;gap:12px"><b>Andamento do projeto</b><span class="num">${fe} de ${tot} tarefas</span></div><div class="trilha"><i style="width:${(fe / tot * 100).toFixed(1)}%"></i></div></section>
+  <div class="etapas">${ETAPAS.map((e, i) => { const f = feitas(i), n = e.tarefas.length, est = f === n ? 'feita' : (f > 0 ? 'andando' : ''); return `
+    <article class="cartao etapa ${est}"><span class="marco">${i}</span><div>
+      <div class="cab"><h3>${esc(e.t)}</h3>${f === n ? '<span class="selo ok">Pronta</span>' : f ? '<span class="selo obra">Em andamento</span>' : (i === 0 ? '<span class="selo novo">Próxima</span>' : '<span class="selo off">A fazer</span>')}<div class="trilha prog" title="${f} de ${n}"><i style="width:${(f / n * 100).toFixed(0)}%"></i></div></div>
+      <div class="tarefas">${e.tarefas.map((t, j) => `<label><input type="checkbox" data-tarefa="${i}.${j}" ${S.tarefas[i + '.' + j] ? 'checked' : ''}><span>${esc(t)}</span></label>`).join('')}</div>
+      <div class="pronto"><b>Pronto quando:</b> ${esc(e.ok)}</div>
+    </div></article>`; }).join('')}</div>`;
+};
+
+/* ---------- Decisões */
+R.decisoes = () => `
+  <p class="vista-intro">Estas respostas mudam o desenho da Central de Rede Social e da Central Geral. A opção marcada como recomendada é a sugestão do projeto; a decisão é do dono.</p>
+  <div class="grade g2">${DECISOES.map(d => `<article class="cartao decisao"><h3>${esc(d.t)}</h3><p>${esc(d.d)}</p><div class="opcoes" role="radiogroup" aria-label="${esc(d.t)}">${d.o.map((o, j) => `<label><input type="radio" name="d-${d.id}" data-decisao="${d.id}" value="${j}" ${S.decisoes[d.id] === j ? 'checked' : ''}>${esc(o)}${j === d.rec ? '<small>recomendado</small>' : ''}</label>`).join('')}</div></article>`).join('')}
+    <article class="cartao decisao"><h3>Contas das redes sociais</h3><p>Conferir antes da Etapa 4.</p><div class="tarefas">${['Página do Facebook da Pontual', 'Instagram profissional', 'Conta de empresa no TikTok', 'App da Meta aprovado'].map((t, j) => `<label><input type="checkbox" data-tarefa="contas.${j}" ${S.tarefas['contas.' + j] ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></article>
+  </div>
+  <div style="display:flex;justify-content:flex-end"><button type="button" class="btn claro p" id="restaurar">Restaurar os dados de exemplo</button></div>`;
+
+/* ================================================================ roteador */
+function ir() {
+  let id = location.hash.slice(1);
+  if (!R[id]) id = 'visao';
+  const t = telaPor(id);
+  observadores.splice(0).forEach(o => o.disconnect());
+  montarNav(id);
+  $('#titulo').textContent = t.n;
+  $('#migalha').textContent = t.sub;
+  document.title = t.n + ' — Central Geral (protótipo)';
+  $('#vista').innerHTML = R[id]();
+  const topo = $('#topo'); if (topo) desenhar(topo, desenharTopo);
+  const mapa = $('#mapa'); if (mapa) desenhar(mapa, desenharMapa);
+  fecharMenu();
+}
+const reRender = () => { const y = scrollY; ir(); scrollTo(0, y); };
+
+/* ================================================================ eventos */
+const app = $('#app');
+const fecharMenu = () => { app.classList.remove('menu-aberto'); $('#abrir-menu').setAttribute('aria-expanded', 'false'); };
+$('#abrir-menu').addEventListener('click', () => { const a = app.classList.toggle('menu-aberto'); $('#abrir-menu').setAttribute('aria-expanded', String(a)); });
+app.addEventListener('click', e => { if (app.classList.contains('menu-aberto') && !e.target.closest('.trilho') && !e.target.closest('#abrir-menu')) fecharMenu(); });
+addEventListener('hashchange', () => { ir(); $('#vista').focus({ preventScroll: true }); scrollTo(0, 0); });
+
+const vista = $('#vista');
+vista.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.acao === 'pausar') {
+    const id = b.dataset.id, p = S.revogadas.includes(id);
+    if (!p && !b.classList.contains('armado')) { b.classList.add('armado'); b.textContent = 'Confirmar pausa'; setTimeout(() => { if (b.isConnected) { b.classList.remove('armado'); b.textContent = b.closest('tr') ? 'Pausar' : 'Pausar acesso'; } }, 3500); return; }
+    S.revogadas = p ? S.revogadas.filter(x => x !== id) : [...S.revogadas, id]; salvar(); reRender();
+    toast(p ? 'Acesso religado.' : 'Acesso pausado: a central recebe "chave pausada" até ser religada.');
+  } else if (b.dataset.acao === 'trocar') {
+    const c = S.centrais.find(x => x.id === b.dataset.id); const nova = 'cgk_' + c.id + '_' + Math.random().toString(36).slice(2, 14);
+    c.chave = nova.slice(0, 7 + c.id.length) + '••••' + nova.slice(-4); salvar(); reRender(); abrirChave(c.nome, nova);
+  } else if (b.id === 'nova-central' || b.id === 'nova-chave') abrirNova();
+  else if (b.dataset.filtro) { filtroReg = b.dataset.filtro; reRender(); }
+  else if (b.dataset.rota != null) { rotaSel = +b.dataset.rota; reRender(); }
+  else if (b.dataset.copiar) copiar($('#cod-' + b.dataset.copiar).textContent);
+  else if (b.id === 'restaurar') { S = clone(BASE); salvar(); reRender(); toast('Dados de exemplo restaurados.'); }
+});
+vista.addEventListener('change', e => {
+  const el = e.target;
+  if (el.dataset.tarefa) { S.tarefas[el.dataset.tarefa] = el.checked; salvar(); if (location.hash === '#etapas') reRender(); else montarNav('decisoes'); }
+  else if (el.dataset.decisao) { S.decisoes[el.dataset.decisao] = +el.value; salvar(); montarNav('decisoes'); toast('Decisão anotada neste navegador.'); }
+  else if (el.dataset.pessoa) { S.acessos[el.dataset.pessoa][el.dataset.central] = el.checked; salvar(); toast('Acesso atualizado.'); }
+});
+vista.addEventListener('input', e => {
+  const el = e.target; if (el.type !== 'range') return;
+  const c = S.centrais.find(x => x.id === el.dataset.id); c.teto = +el.value;
+  $('#tv-' + c.id).textContent = usd(c.teto);
+  const pct = Math.min(100, c.gasto / c.teto * 100), m = $('#tm-' + c.id); m.style.width = pct.toFixed(1) + '%'; m.classList.toggle('alto', pct > 80);
+  salvar();
+});
+vista.addEventListener('keydown', e => {
+  const r = e.target.closest('.rota'); if (!r || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+  e.preventDefault(); rotaSel = (rotaSel + (e.key === 'ArrowDown' ? 1 : ROTAS.length - 1)) % ROTAS.length; reRender(); vista.querySelector(`[data-rota="${rotaSel}"]`).focus();
+});
+
+/* diálogo: nova central e chave mostrada uma vez */
+const dlg = $('#dlg-central');
+function abrirNova() {
+  $('#form-central-campos').hidden = false; $('#form-central-chave').hidden = true; $('#nc-enviar').hidden = false;
+  $('#dlg-central-t').textContent = 'Conectar uma nova central';
+  $('#nc-nome').value = ''; $('#nc-porta').value = '';
+  $('#nc-escopos').innerHTML = Object.entries(ESCOPOS).filter(([k]) => !k.startsWith('rh.')).map(([k, n]) => `<label class="marcar"><input type="checkbox" value="${k}" ${k === 'auth.eu' ? 'checked' : ''}>${n}</label>`).join('');
+  dlg.showModal(); $('#nc-nome').focus();
+}
+function abrirChave(nome, chave) {
+  $('#form-central-campos').hidden = true; $('#nc-enviar').hidden = true;
+  const box = $('#form-central-chave'); box.hidden = false;
+  box.innerHTML = `<div class="chave-nova"><span>Chave da <b>${esc(nome)}</b>. Ela aparece só agora: copie e guarde no arquivo de configuração da central.</span><div><code id="chave-txt">${esc(chave)}</code><button type="button" class="btn claro p" id="copiar-chave">${ic('copiar')}Copiar</button></div></div>`;
+  $('#dlg-central-t').textContent = 'Chave criada';
+  if (!dlg.open) dlg.showModal();
+  $('#copiar-chave').addEventListener('click', () => copiar(chave));
+}
+$('#form-central').addEventListener('submit', e => {
+  if (!$('#form-central-campos').hidden) {
+    e.preventDefault();
+    const nome = $('#nc-nome').value.trim(), porta = $('#nc-porta').value.trim();
+    if (!nome || !/^\d{4,5}$/.test(porta)) { toast('Preencha o nome e uma porta com 4 ou 5 números.'); return; }
+    const id = nome.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '').slice(0, 10) + S.centrais.length;
+    const chave = 'cgk_' + id.slice(0, 4) + '_' + Math.random().toString(36).slice(2, 14);
+    S.centrais.push({ id, nome, papel: 'Central nova', end: '127.0.0.1:' + porta, rede: 'a definir', schema: id.slice(0, 8), estado: 'obra', versao: 'em construção', chave: chave.slice(0, 9) + '••••' + chave.slice(-4), escopos: [...dlg.querySelectorAll('#nc-escopos input:checked')].map(i => i.value), pedidos: 0, gasto: 0, teto: 10, tempo: '—', icone: 'pasta', cor: '' });
+    salvar(); reRender(); abrirChave(nome, chave);
+  }
+});
+dlg.addEventListener('click', e => { if (e.target.closest('[data-fechar]') || e.target === dlg) dlg.close(); });
+
+/* busca rápida (Ctrl K) */
+const busca = $('#busca'), lista = $('#busca-lista');
+let achados = [], sel = 0;
+const mostrar = () => {
+  const q = busca.value.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  achados = TELAS.filter(t => t.id && (!q || (t.n + ' ' + t.sub).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').includes(q))).slice(0, 7);
+  sel = 0;
+  lista.innerHTML = achados.map((t, i) => `<a href="#${t.id}" role="option" class="${i === sel ? 'ativo' : ''}">${t.n}<small>${t.sub}</small></a>`).join('') || '<div class="vazio">Nenhuma tela com esse nome.</div>';
+  lista.hidden = false;
+};
+busca.addEventListener('focus', mostrar);
+busca.addEventListener('input', mostrar);
+busca.addEventListener('blur', () => setTimeout(() => { lista.hidden = true; }, 150));
+busca.addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); sel = (sel + (e.key === 'ArrowDown' ? 1 : achados.length - 1)) % Math.max(achados.length, 1); [...lista.children].forEach((a, i) => a.classList.toggle('ativo', i === sel)); }
+  else if (e.key === 'Enter' && achados[sel]) { location.hash = achados[sel].id; busca.value = ''; busca.blur(); }
+  else if (e.key === 'Escape') busca.blur();
+});
+addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); busca.focus(); } });
+
+ir();
+}
+</script>
+</body>
+</html>

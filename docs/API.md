@@ -227,8 +227,8 @@ Instância separada (`Pontual.AgentHub`), com endereço, banco e contas próprio
       "type": "tool.started",
       "tool": "Edit",
       "activity": "coding",
-      "summary": "Editando src/server/Pontual.Server/Auth/LoginEndpoint.cs",
-      "files": ["src/server/Pontual.Server/Auth/LoginEndpoint.cs"],
+      "summary": "Editando backend/Pontual.Server/Auth/LoginEndpoint.cs",
+      "files": ["backend/Pontual.Server/Auth/LoginEndpoint.cs"],
       "progress": null,
       "occurredAt": "2026-11-16T14:03:22Z"
     }

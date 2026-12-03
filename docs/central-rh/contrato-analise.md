@@ -585,7 +585,7 @@ Todo erro vem como `{ "error": "mensagem em português" }`.
 
 ## Isolamento (N1)
 
-Três camadas, em `src/server/Pontual.Server/Data/CorpusGuard.cs`:
+Três camadas, em `backend/Pontual.Server/Data/CorpusGuard.cs`:
 
 1. A Central só conhece uma lista declarada de tabelas, todas no schema
    `public`. Nenhuma rotina varre o banco nem pastas atrás do que indexar.
@@ -612,9 +612,9 @@ tabela da Central. Só roda no Postgres (variável `PONTUAL_TEST_POSTGRES`).
 | Manual | `ManualVersions` | Uma linha por versão. |
 | Chaves | `RhApiKeys` | Só o resumo da chave. |
 
-Código: pasta `src/server/Pontual.Server/Rh/`, `Api/RhEndpoints.cs`,
+Código: pasta `backend/Pontual.Server/Rh/`, `Api/RhEndpoints.cs`,
 `Api/RhEndpoints.Ai.cs` e `Assistant/CrmOutcomes.cs`. Testes: os arquivos
-`Rh*Tests.cs` em `tests/server/Pontual.Server.Tests/Api/`.
+`Rh*Tests.cs` em `backend/tests/Pontual.Server.Tests/Api/`.
 
 ## Volume em 28/11/2026
 

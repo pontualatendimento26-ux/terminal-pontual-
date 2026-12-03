@@ -3,7 +3,7 @@ dist/
 .playwright-mcp/
 
 # Central dos Agentes: histórico de eventos e chave local de ingestão
-src/agenthub/data/
+tools/agenthub/data/
 
 # Fila local do encaminhador de hooks
 tools/agent-events/.queue.jsonl*
@@ -14,7 +14,7 @@ obj/
 *.user
 
 # Android: arquivos gerados pela compilacao (apk, dex, classes)
-src/android/terminal/build/
+frontend/android/terminal/build/
 
 # Bancos de dados, chaves e certificados nunca vao para o repositorio
 *.db
