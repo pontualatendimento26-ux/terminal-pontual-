@@ -231,8 +231,9 @@ public sealed class NeuralTests
         await AskAsync(terminal, "Qual o melhor roteiro do Daycoval?");
         var shared = model.Requests[^1].SharedInstructions;
         Assert.Contains("uf=\"GO\"", shared);
-        Assert.Contains("ranking_venda=\"1º do banco (o roteiro que mais vende); origem: Nov/2026: 32 propostas pagas\"", shared);
+        Assert.Contains("ranking_venda=\"1º do banco (o roteiro que mais vende); origem: Nov/2026: 32 propostas pagas; posição fixada pela gestão\"", shared);
         Assert.Contains("Ranking de venda:", shared);
+        Assert.Contains("Melhor roteiro para um cliente", shared);
 
         // Validações: UF com duas letras, ranking dentro da faixa.
         Assert.Equal(HttpStatusCode.BadRequest, (await owner.PutAsJsonAsync($"/api/v1/neural/items/{id}", new { uf = "Goiás" })).StatusCode);
@@ -646,7 +647,8 @@ public sealed class NeuralTests
         var input = Assert.Single(model.JsonRequests).Input;
         Assert.Contains("<atendimentos_no_crm>\n<conversa numero=\"1\">", input);
         Assert.Contains("] Cliente: Quero portar meu consignado\n", input);
-        Assert.Contains("] Atendente: Me manda o contracheque, por favor\n", input);
+        // O número da mensagem vai junto, para a análise apontar os exemplos bons e ruins.
+        Assert.Matches(@"\] Atendente #\d+: Me manda o contracheque, por favor\n", input);
         Assert.Contains("] Pontual: Olá! Recebemos sua mensagem.\n", input);
         Assert.DoesNotContain("Bom dia, tudo bem?", input);
         Assert.DoesNotContain("Respondi pelo celular", input);
@@ -665,7 +667,7 @@ public sealed class NeuralTests
         await owner.PostAsync($"/api/v1/neural/attendants/{sarah}/analyze", null).Json();
         Assert.Equal(2, model.JsonRequests.Count);
         Assert.Contains("] Pontual: Me manda o contracheque, por favor\n", model.JsonRequests[1].Input);
-        Assert.Contains("] Atendente: Recebi, vou simular\n", model.JsonRequests[1].Input);
+        Assert.Matches(@"\] Atendente #\d+: Recebi, vou simular\n", model.JsonRequests[1].Input);
 
         // Com a linha ligada à atendente na Central, o que foi mandado pelo celular nessa linha também é dela.
         await owner.PutAsJsonAsync($"/api/v1/neural/attendants/{kamila}/crm-lines", new { lines = "5561 3000-0775" });

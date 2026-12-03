@@ -478,6 +478,13 @@ public sealed class AssistantScript
     /// <summary>De onde veio o ranking (ex.: "Nov/2026: 32 propostas pagas"). Vai para a IA junto do ranking.</summary>
     public string SalesNote { get; set; } = "";
     /// <summary>
+    /// A gestão fixou a posição de <see cref="SalesRank"/> (ou tirou o roteiro do ranking, com 0): o ranking automático
+    /// (<c>AgreementSales.RankAsync</c>) não mexe neste roteiro. Falso = a posição vem das vendas fechadas no CRM.
+    /// </summary>
+    public bool RankPinned { get; set; }
+    /// <summary>Vendas fechadas ligadas a este roteiro nos últimos 90 dias (recalculado pela Central).</summary>
+    public int SalesCount { get; set; }
+    /// <summary>
     /// Dados estruturados do convênio (prazo, margem, averbadora, idade x valor, arquivo no portal...), em JSON
     /// de chave → texto. A Central Neural monta os cartões com eles; a IA lê a versão em texto no conteúdo.
     /// </summary>
@@ -599,6 +606,53 @@ public sealed class CrmOutcome
     public DateTime LastAt { get; set; }
     public int ClientLines { get; set; }
     public int TeamLines { get; set; }
+}
+
+/// <summary>
+/// Uma venda fechada (cartão do cliente numa etapa de "fechou" no CRM), lida uma vez pela IA para saber o banco, o
+/// convênio e o roteiro da venda. É a fonte do ranking automático dos roteiros (cartão #25). Sem nome nem telefone do
+/// cliente: continua valendo depois que as mensagens do CRM são apagadas (30 dias).
+/// </summary>
+public sealed class AgreementSale
+{
+    /// <summary>ID da conversa no CRM (o mesmo de <see cref="CrmOutcome"/>).</summary>
+    public string ConversationId { get; set; } = "";
+    /// <summary>Quando a Central viu a venda fechada (a etapa de "fechou" no CRM).</summary>
+    public DateTime WonAt { get; set; }
+    public string Stage { get; set; } = "";
+    /// <summary>Banco para onde foi a venda, segundo a IA; vazio quando a conversa não diz.</summary>
+    public string Bank { get; set; } = "";
+    /// <summary>Público/convênio do cliente (INSS, SIAPE, prefeitura...), segundo a IA.</summary>
+    public string Agreement { get; set; } = "";
+    /// <summary>Órgão ou convênio específico, quando a conversa diz (ex.: "Prefeitura de Anápolis").</summary>
+    public string Organ { get; set; } = "";
+    /// <summary>Portabilidade, refinanciamento, empréstimo novo, cartão...</summary>
+    public string Product { get; set; } = "";
+    /// <summary>O roteiro da base que a IA ligou à venda; nulo quando nenhum roteiro cadastrado é desta venda.</summary>
+    public Guid? ScriptId { get; set; }
+    /// <summary>alta, media ou baixa.</summary>
+    public string Confidence { get; set; } = "";
+    /// <summary>Uma frase do porquê, sem dado do cliente.</summary>
+    public string Note { get; set; } = "";
+    /// <summary>O que o cadastro do cliente no CRM traz (banco do contrato que ele JÁ tem e órgão, da lista do SIAPE): só pista.</summary>
+    public string CrmBank { get; set; } = "";
+    public string CrmOrgan { get; set; } = "";
+    /// <summary>Quem conduziu (nome no CRM).</summary>
+    public string Sender { get; set; } = "";
+    /// <summary><see cref="AgreementSaleSource"/>.</summary>
+    public string Source { get; set; } = "";
+    public int Attempts { get; set; }
+    public DateTime AnalyzedAt { get; set; }
+}
+
+public static class AgreementSaleSource
+{
+    /// <summary>A IA leu a conversa.</summary>
+    public const string Ai = "ia";
+    /// <summary>As mensagens já tinham sido apagadas: a venda conta, mas sem banco nem roteiro.</summary>
+    public const string NoConversation = "sem_conversa";
+    /// <summary>A IA falhou; tenta de novo na próxima rodada (até 3 vezes).</summary>
+    public const string Failed = "falhou";
 }
 
 /// <summary>
@@ -1210,4 +1264,40 @@ public sealed class StickyNote
     public DateTime UpdatedAt { get; set; }
     /// <summary>Recado que o TI retirou: fica um tempo marcado para o Terminal saber que deve tirar da tela.</summary>
     public DateTime? DeletedAt { get; set; }
+}
+
+/// <summary>
+/// Um exemplo real de comunicação: o que o cliente escreveu no CRM e o que a atendente respondeu, como aconteceu (sem
+/// anonimização, decisão do dono). A IA recebe os mais parecidos quando escreve a um cliente (ver <c>CommunicationExamples</c>).
+/// </summary>
+public sealed class CommunicationExample
+{
+    public long Id { get; set; }
+    public string ConversationId { get; set; } = "";
+    /// <summary>O primeiro aviso do CRM da resposta (um par por resposta).</summary>
+    public long ReplyFromEventId { get; set; }
+    /// <summary>O último aviso da resposta (a atendente pode ter mandado várias mensagens seguidas).</summary>
+    public long ReplyToEventId { get; set; }
+    /// <summary>Quem respondeu, com o nome do CRM.</summary>
+    public string Attendant { get; set; } = "";
+    public string Funnel { get; set; } = "";
+    /// <summary>O nome do cliente como veio do CRM.</summary>
+    public string Contact { get; set; } = "";
+    /// <summary>Falas anteriores, para entender a situação.</summary>
+    public string Context { get; set; } = "";
+    public string ClientText { get; set; } = "";
+    public string ReplyText { get; set; } = "";
+    /// <summary>Hora da última fala do cliente antes da resposta.</summary>
+    public DateTime ClientAt { get; set; }
+    /// <summary>Hora da resposta.</summary>
+    public DateTime At { get; set; }
+    /// <summary>1 = bom (vale mais), 0 = neutro, -1 = fora dos exemplos.</summary>
+    public int Rating { get; set; }
+    public string Note { get; set; } = "";
+    /// <summary>Quem avaliou: o nome da pessoa na Central ou "análise diária".</summary>
+    public string RatedBy { get; set; } = "";
+    /// <summary>O vetor do texto do cliente para a busca por semelhança (384 floats).</summary>
+    public byte[]? Vector { get; set; }
+    public string VectorModel { get; set; } = "";
+    public DateTime CreatedAt { get; set; }
 }

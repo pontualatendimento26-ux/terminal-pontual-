@@ -187,6 +187,7 @@ public partial class MainWindow
     {
         try
         {
+            SnipEditor.CloseCurrent();
             ScreenSnip.Start(image =>
             {
                 if (!TrySetClipboard(() => Clipboard.SetImage(image)))
@@ -195,7 +196,9 @@ public partial class MainWindow
                     return;
                 }
 
-                ShowToast("Recorte copiado. Cole com Ctrl+V.");
+                ShowToast("Recorte copiado. Cole com Ctrl+V, ou desenhe nele antes.");
+                // Depois que as coberturas do recorte fecharem, para a caneta não perder o foco para elas.
+                Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => OpenSnipEditor(image));
             });
         }
         catch (Exception ex)
@@ -203,6 +206,41 @@ public partial class MainWindow
             Log.Error("Win+Shift+S", ex);
             ScreenSnip.Cancel();
             ShowToast("Não deu para abrir o recorte. Tente de novo.");
+        }
+    }
+
+    /// <summary>A caneta sobre o recorte (SnipEditor.cs): cada traço troca o print copiado pelo print com o desenho.</summary>
+    private void OpenSnipEditor(BitmapSource image)
+    {
+        try
+        {
+            var editor = SnipEditor.Open(image, VisualTreeHelper.GetDpi(this).DpiScaleX);
+            editor.Changed += marked =>
+            {
+                // O Win+V guarda só a última versão do print, não uma por traço.
+                _ignoreNextClipboard = true;
+                if (!TrySetClipboard(() => Clipboard.SetImage(marked)))
+                {
+                    _ignoreNextClipboard = false;
+                    ShowToast("Não deu para copiar o print com o desenho. Tente de novo.");
+                    return;
+                }
+
+                var top = _clipboardHistory.FindIndex(i => i.Image is not null);
+                if (top == 0)
+                {
+                    _clipboardHistory[0] = new ClipboardItem(null, marked);
+                }
+                else
+                {
+                    _clipboardHistory.Insert(0, new ClipboardItem(null, marked));
+                }
+            };
+            editor.ShowFront();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("caneta do recorte", ex);
         }
     }
 

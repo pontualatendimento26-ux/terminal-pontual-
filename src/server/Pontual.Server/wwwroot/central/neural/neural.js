@@ -99,6 +99,7 @@ const VISTAS = {
   aprendizado: ['Aprendizado das atendentes', 'O que as conversas ensinam. Nada vira fonte oficial sem a sua aprovação.'],
   horarios: ['Horários da IA', 'Os dias e os horários em que a IA pode atender os clientes no lugar de cada atendente.'],
   faltas: ['Mensagens de quem faltou', 'A IA respondeu os clientes de quem faltou hoje. Aprove aqui antes de enviar.'],
+  funil: ['Funil de atendimento', 'O cliente de tráfego que acabou de mandar mensagem recebe na hora a saudação do tipo dele, no jeito da atendente; depois anda pelas etapas.'],
   aprovar: ['Mensagens para aprovar', 'Clientes perdidos e valor liberado: as mensagens que a IA escreveu para os clientes do CRM. As de quem faltou hoje ficam na aba Mensagens de quem faltou.'],
   crm: ['Clientes do CRM', 'A IA escreve a resposta para os clientes do sistema interno; nada vai ao cliente sem a sua aprovação.'],
   nexus: ['Consulta no Nexus', 'A atendente manda o CPF no chat da IA e vê em qual banco o cliente passa, pelo roteiro do Nexus.'],
@@ -158,6 +159,16 @@ async function agir(alvo, fazer, ok) {
 }
 
 // ================================================================= partida
+// Vindo da Central do TI pelo portal (app.js), a Neural se abre como uma íris a partir do orbe da tela de carga.
+// O aviso é lido e apagado já na carga: recarregar a página depois não repete a animação.
+const VEIO_DO_PORTAL = (() => {
+  try { const sim = sessionStorage.getItem('pontual.portal-neural') === '1'; sessionStorage.removeItem('pontual.portal-neural'); return sim; } catch (e) { return false; }
+})();
+function chegadaDoPortal() {
+  if (!VEIO_DO_PORTAL || !$('app').animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  $('app').animate({ clipPath: ['circle(32px at 50% 50%)', 'circle(75% at 50% 50%)'], opacity: [0.4, 1] },
+    { duration: 750, easing: 'cubic-bezier(0.2, 0.7, 0.2, 1)' });
+}
 async function iniciar() {
   let eu;
   try { eu = await api('GET', '/auth/me'); } catch (e) {
@@ -178,6 +189,7 @@ async function iniciar() {
     return;
   }
   $('carga').hidden = true; $('app').hidden = false;
+  chegadaDoPortal();
   E.mapa = new MapaNeural($('mapa'), { aoSelecionar: aoSelecionarNo, aoPassar: dicaDoNo });
   ir(VISTAS[location.hash.slice(1)] ? location.hash.slice(1) : 'mapa');
 }
@@ -223,6 +235,7 @@ function desenhar() {
   else if (E.vista === 'horarios') desenharHorarios();
   else if (E.vista === 'crm') desenharCrm();
   else if (E.vista === 'aprovar') desenharAprovar();
+  else if (E.vista === 'funil') desenharFunil();
   else if (E.vista === 'faltas') desenharFaltas();
   else if (E.vista === 'nexus') desenharNexus();
   else if (E.vista === 'siape') desenharSiape();
@@ -292,8 +305,11 @@ function grafo() {
   for (const s of d.pendingSuggestions) nos.push({ id: `s:${s.id}`, pai: agruparSug ? `g:sug:${s.kind}` : 'r:suggestion', tipo: 'suggestion', rotulo: s.title, estado: 'pending' });
   // O manual de comportamento e comunicação: um ramo com um único texto, que a IA lê em toda resposta.
   const manual = Boolean(d.settings.manual);
-  nos.push({ id: 'r:manual', pai: 'ia', tipo: 'ramo', ramo: 'manual', rotulo: 'Manual de comunicação', n: manual ? 1 : 0 });
+  nos.push({ id: 'r:manual', pai: 'ia', tipo: 'ramo', ramo: 'manual', rotulo: 'Manual de comunicação', n: (manual ? 1 : 0) + 1 });
   nos.push({ id: 'm:manual', pai: 'r:manual', tipo: 'manual', ramo: 'manual', rotulo: 'Comportamento e comunicação com o cliente', estado: manual ? 'active' : 'disabled' });
+  // Os exemplos reais (2ª etapa do manual): pares cliente → atendente do CRM, achados pela busca por sentido.
+  const ex = d.examples || { total: 0 };
+  nos.push({ id: 'm:exemplos', pai: 'r:manual', tipo: 'manual', ramo: 'manual', rotulo: `Exemplos reais (${mil(ex.total)})`, estado: ex.total ? 'active' : 'pending' });
   // Valor liberado do SIAPE: a base no SQL e as mensagens que a IA escreveu neste mês, por situação.
   const sp = d.siape || { month: [] }, mes = sp.month || [];
   nos.push({ id: 'r:siape', pai: 'ia', tipo: 'ramo', ramo: 'siape', rotulo: 'Valor liberado', n: mes.length + 1 });
@@ -357,6 +373,7 @@ function dicaDoNo(no, x, y) {
   else if (no.tipo === 'persona') linhas.push('Persona de cliente sintética (Central de RH)', no.estado === 'active' ? 'Aprovada' : no.estado === 'pending' ? 'Proposta, esperando decisão' : 'Rejeitada');
   else if (no.tipo === 'attendant') linhas.push('Atendente', no.estado === 'active' ? 'Perfil montado pela IA' : no.estado === 'pending' ? 'Tem conversas ainda sem análise' : 'Ainda sem conversas para analisar');
   else if (no.tipo === 'suggestion') linhas.push('Sugestão pendente de aprovação');
+  else if (no.id === 'm:exemplos') linhas.push('Conversas reais do CRM: o que o cliente escreveu e o que a atendente respondeu', no.estado === 'active' ? 'A IA recebe os mais parecidos ao escrever a um cliente' : 'Colhendo do CRM');
   else if (no.tipo === 'manual') linhas.push('Como a IA se comporta e escreve para o cliente', no.estado === 'active' ? 'Escrito e em uso em toda resposta' : 'Ainda não escrito');
   else if (no.tipo === 'siape') linhas.push(no.id === 'z:base' ? 'A base do SIAPE no SQL Server da Kamila' : 'Mensagem de valor liberado', no.id === 'z:base' ? (no.estado === 'active' ? 'Ligada: a busca roda todo mês' : no.estado === 'pending' ? 'Configurada, busca mensal desligada' : 'Ligação ainda não configurada') : no.estado === 'pending' ? 'Esperando aprovação' : no.estado === 'active' ? 'Enviada pelo CRM' : 'Recusada ou não enviada');
   else linhas.push(`${TIPOS[no.tipo].um}${no.sub ? ` · ${no.sub}` : ''}`, `${ESTADOS[no.estado] || ''}${no.novo ? ' · atualizado nos últimos 7 dias' : ''}`);
@@ -379,6 +396,7 @@ function aoSelecionarNo(no) {
   else if (no.tipo === 'persona') gavetaPersona(no.id.slice(2));
   else if (no.tipo === 'attendant') gavetaAtendente(no.id.slice(2));
   else if (no.tipo === 'suggestion') gavetaSugestao(no.id.slice(2));
+  else if (no.id === 'm:exemplos') gavetaExemplos();
   else if (no.tipo === 'manual') gavetaManual();
   else if (no.tipo === 'siape') gavetaMargem(no.id.slice(2));
   else gavetaItem(no.id);
@@ -1137,6 +1155,59 @@ function gavetaManual() {
     texto
       ? secao('Começo do texto', el('p', { className: 'frase', textContent: texto.length > 600 ? `${texto.slice(0, 600)}…` : texto }))
       : el('p', { className: 'nota', textContent: 'Sem manual, a IA segue só as regras fixas e trata todo cliente do mesmo jeito.' }));
+}
+
+// Exemplos reais: a busca de teste mostra o que a IA receberia para uma mensagem de cliente.
+function gavetaExemplos() {
+  const x = E.d.examples || { total: 0, ready: 0, good: 0, removed: 0, attendants: [], semantic: false, problem: '' };
+  const campo = el('textarea', { className: 'campo', rows: 3, placeholder: 'Cole uma mensagem de cliente, por exemplo: quando cai o dinheiro na minha conta?' });
+  const quem = el('select', { className: 'campo' }, el('option', { value: '', textContent: 'Responder como: qualquer atendente' }),
+    ...(x.attendants || []).map((a) => el('option', { value: a.name, textContent: `Responder como: ${a.name} (${mil(a.count)})` })));
+  const lista = el('div', { className: 'exemplos-lista' });
+  const buscar = botao('Procurar parecidos', 'lupa', 'btn mini');
+  const procurar = async () => {
+    const q = campo.value.trim();
+    if (!q) { campo.focus(); return; }
+    buscar.disabled = true;
+    try {
+      const r = await api('GET', `/neural/examples/search?q=${encodeURIComponent(q)}&attendant=${encodeURIComponent(quem.value)}`);
+      lista.replaceChildren(...(r.hits.length ? r.hits.map((h) => cartaoExemplo(h, r.minimum, procurar)) : [el('p', { className: 'nota', textContent: 'Nenhum exemplo parecido ainda.' })]));
+    } catch (e) { recado(e.message, true); } finally { buscar.disabled = false; }
+  };
+  buscar.onclick = procurar;
+  campo.onkeydown = (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) procurar(); };
+  gaveta('m:exemplos',
+    topoGaveta(selo('manual liso', 'Manual'), selo(x.total ? 'active' : 'pending', x.total ? 'Em uso' : 'Colhendo')),
+    el('h2', { textContent: 'Exemplos reais de comunicação' }),
+    el('p', { className: 'frase', textContent: 'A cada 30 minutos a Central lê as conversas do CRM e guarda cada par "o que o cliente escreveu → o que a atendente respondeu", como foi enviado (sem anonimização). Quando a IA escreve a um cliente (CRM, clientes perdidos, cobertura de ausência e resposta pronta no chat com o WhatsApp aberto), ela recebe os 4 pares de sentido mais parecido, de preferência da mesma atendente, para calibrar a forma. A análise diária marca os bons e tira os ruins; você também pode.' }),
+    el('dl', { className: 'dados' },
+      dado('Exemplos', mil(x.total)),
+      dado('Prontos para a busca', `${mil(x.ready)} de ${mil(x.total)}`),
+      dado('Marcados como bons', mil(x.good)),
+      dado('Tirados', mil(x.removed)),
+      dado('Busca', x.semantic ? 'Por sentido, com um modelo que roda na própria Central (não gasta saldo da IA)' : (x.problem || 'Por palavras'))),
+    secao('Testar a busca', campo, quem, el('div', { className: 'botoes' }, buscar), lista));
+}
+
+function cartaoExemplo(h, minimo, depois) {
+  const pct = `${Math.round(h.similarity * 1000) / 10}% parecido`;
+  const fora = h.similarity < minimo;
+  const avaliar = (rating) => async () => {
+    try { await api('PUT', `/neural/examples/${h.id}`, { rating }); E.d = await api('GET', '/neural'); recado(rating === -1 ? 'Exemplo tirado: a IA não recebe mais.' : rating === 1 ? 'Marcado como bom: passa na frente nas buscas.' : 'Exemplo voltou ao normal.'); depois(); }
+    catch (e) { recado(e.message, true); }
+  };
+  const bom = botao(h.rating === 1 ? 'Desmarcar bom' : 'Bom exemplo', 'aprender'); bom.onclick = avaliar(h.rating === 1 ? 0 : 1);
+  const tirar = botao(h.rating === -1 ? 'Devolver' : 'Tirar', h.rating === -1 ? 'voltar' : 'lixo'); tirar.onclick = avaliar(h.rating === -1 ? 0 : -1);
+  const dia = h.at ? new Date(h.at).toLocaleDateString('pt-BR') : '';
+  const marcas = [pct, h.attendant || 'equipe', h.sameAttendant ? 'mesma atendente' : '', h.won ? 'fechou' : '', dia, h.rating === 1 ? 'bom' : h.rating === -1 ? 'tirado' : ''].filter(Boolean).join(' · ');
+  return el('article', { className: `exemplo-real${fora ? ' fora' : ''}` },
+    el('div', { className: 'exemplo-topo', textContent: marcas }),
+    fora ? el('p', { className: 'nota', textContent: 'Abaixo do mínimo de semelhança: este não iria para a IA.' }) : null,
+    h.context ? el('div', { className: 'citacao', textContent: h.context }) : null,
+    el('div', { className: 'citacao' }, el('b', { textContent: `Cliente${h.contact ? ` · ${h.contact}` : ''}` }), h.client),
+    el('div', { className: 'citacao atendente' }, el('b', { textContent: 'Resposta da atendente' }), h.reply),
+    h.note ? el('p', { className: 'nota', textContent: `${h.note}${h.ratedBy && !h.note.includes(h.ratedBy) ? ` (${h.ratedBy})` : ''}` }) : null,
+    el('div', { className: 'botoes' }, bom, tirar));
 }
 
 function abrirManual() {

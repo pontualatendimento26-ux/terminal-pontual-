@@ -346,7 +346,8 @@ public static class CrmLost
             .Append("<mensagens_sem_resposta>\n").Append(incoming).Append("\n</mensagens_sem_resposta>")
             .Append(images.Count > 0 ? $"\n\n<imagens>As {images.Count} imagem(ns) anexadas são as que o cliente mandou nas mensagens sem resposta, na ordem.</imagens>" : "")
             .Append(await FinishedExamplesAsync(db, ct))
-            .Append(await CrmEndpoints.LearnedAsync(db, owner, ct));
+            .Append(await CrmEndpoints.LearnedAsync(db, owner, ct))
+            .Append(await CommunicationExamples.PromptAsync(db, owner, incoming, ct, reply.ConversationId));
         try
         {
             var request = new AssistantJsonRequest(apiKey, AssistantEndpoints.ModelOf(settings), "", input.ToString(),

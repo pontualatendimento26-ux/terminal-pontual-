@@ -135,7 +135,8 @@ public static class CoverageEndpoints
                 var input = new StringBuilder()
                     .Append("<contato>").Append(contact).Append("</contato>\n\n")
                     .Append("<conversa_na_tela>\n").Append(transcript).Append("\n</conversa_na_tela>\n\n")
-                    .Append("<mensagens_novas_do_cliente>\n").Append(incoming).Append("\n</mensagens_novas_do_cliente>");
+                    .Append("<mensagens_novas_do_cliente>\n").Append(incoming).Append("\n</mensagens_novas_do_cliente>")
+                    .Append(await CommunicationExamples.PromptAsync(db, device.AttendantName ?? "", incoming, ct));
                 var json = await model.AskJsonAsync(
                     new AssistantJsonRequest(apiKey, AssistantEndpoints.ModelOf(settings), found, input.ToString(), Coverage.Schema, cached, new AssistantUsageTag(UsageKind.Coverage, device.Id)), ct);
                 decision = Coverage.Parse(json);

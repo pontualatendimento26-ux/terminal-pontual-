@@ -52,7 +52,7 @@
     <p>Entre com a sua conta de administrador.</p>
     <p class="recado-entrada" id="login-recado" role="status" hidden></p>
     <label>E-mail<input class="campo" id="login-email" type="email" autocomplete="username" required aria-describedby="login-erro"></label>
-    <label>Senha<input class="campo" id="login-senha" type="password" autocomplete="current-password" required aria-describedby="login-erro"></label>
+    <label>Senha<span class="campo-senha"><input class="campo" id="login-senha" type="password" autocomplete="current-password" required aria-describedby="login-erro"><button type="button" class="olho" id="login-ver-senha" aria-label="Mostrar a senha" aria-controls="login-senha" aria-pressed="false" title="Mostrar a senha"><span data-ic="eye"></span></button></span></label>
     <p class="erro" id="login-erro" role="alert" hidden></p>
     <button type="submit" class="btn">Entrar</button>
     <button type="button" class="btn claro" id="login-nova-conta"><span data-ic="plus"></span>Adicionar conta</button>
@@ -221,11 +221,13 @@
 
     <section data-painel="alertas" hidden aria-labelledby="t-alertas">
       <div class="abertura baixa"><h1 id="t-alertas">Alertas</h1><p id="alertas-frase"></p></div>
+      <!-- Aviso do Windows (notificação do navegador): só para "Chamou o TI". Preenchido por desenharAvisoWindows(). -->
+      <div class="aviso-windows" id="aviso-windows" role="status" hidden></div>
       <div class="quadro"><ul class="registros alto" id="ls-alertas"></ul></div>
     </section>
 
     <section data-painel="notificacoes" hidden aria-labelledby="t-notif">
-      <div class="abertura baixa"><h1 id="t-notif">Notificações</h1><p>Tudo o que acontece nos computadores e na Central aparece aqui. Só a tentativa de abrir um site não permitido salta na tela na hora.</p></div>
+      <div class="abertura baixa"><h1 id="t-notif">Notificações</h1><p>Tudo o que acontece nos computadores e na Central aparece aqui. Só a tentativa de abrir um site não permitido salta dentro da Central na hora. Por cima das outras telas, no aviso do Windows, só sobe quando uma atendente chama o TI (ligue na tela Alertas).</p></div>
       <div class="quadro"><ul class="registros alto" id="ls-notif"></ul></div>
     </section>
 
@@ -467,6 +469,9 @@
 
 <script src="/central/escritorio.js"></script>
 <script src="/central/qrcode.min.js"></script>
+<script src="/central/lottie_light.min.js"></script>
+<script src="/central/tema-anim.js"></script>
+<script src="/central/menu-anim.js"></script>
 <script src="/central/app.js"></script>
 <script src="/central/qr-celular.js"></script>
 <script src="/central/assistente.js"></script>

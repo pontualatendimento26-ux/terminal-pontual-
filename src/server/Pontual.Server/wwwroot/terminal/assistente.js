@@ -226,7 +226,7 @@
   function erro(mensagem) { $('as-erro').textContent = mensagem || ''; $('as-erro').hidden = !mensagem; }
   function liberar() {
     campo.disabled = !ligada;
-    document.querySelectorAll('#as-setores button').forEach((b) => { b.disabled = !ligada || ocupada; });
+    document.querySelectorAll('#as-setores button, #as-roteiro').forEach((b) => { b.disabled = !ligada || ocupada; });
     botao.disabled = !ligada || ocupada || !campo.value.trim();
   }
   function vazio() {
@@ -483,6 +483,14 @@
       campo.focus();
     };
   });
+  // Cartão #7: a atendente pede o roteiro que serve para o cliente; o que ela já digitou vai junto (convênio, cidade, idade).
+  // Quem escolhe é a IA, pela regra "melhor roteiro para um cliente" da Central: só os que servem, o mais vendido primeiro.
+  $('as-roteiro').onclick = () => {
+    if (ocupada || !ligada) return;
+    const extra = campo.value.trim();
+    campo.value = ''; ajustarAltura(); escolherSetor(null); erro('');
+    enviar(extra ? `Melhor roteiro para este cliente: ${extra}` : 'Melhor roteiro para este cliente');
+  };
   function ajustarAltura() { campo.style.height = 'auto'; campo.style.height = `${Math.min(campo.scrollHeight, 120)}px`; }
   campo.addEventListener('input', () => { ajustarAltura(); liberar(); });
   campo.addEventListener('keydown', (e) => {

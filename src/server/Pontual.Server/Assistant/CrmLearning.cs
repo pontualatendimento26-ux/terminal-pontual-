@@ -153,7 +153,7 @@ public static class CrmLearning
             {
                 var local = TimeZoneInfo.ConvertTimeFromUtc(row.At, AssistantPrompt.BrazilTime);
                 block.Append('[').Append(local.ToString("dd/MM HH:mm", CultureInfo.InvariantCulture)).Append("] ")
-                    .Append(row.Author == CrmAuthor.Client ? "Cliente" : mineIds.Contains(row.Id) ? "Atendente" : "Pontual")
+                    .Append(row.Author == CrmAuthor.Client ? "Cliente" : mineIds.Contains(row.Id) ? $"Atendente #{row.Id}" : "Pontual")
                     .Append(": ").Append(row.Text).Append('\n');
             }
 

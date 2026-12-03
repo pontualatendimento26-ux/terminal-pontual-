@@ -29,6 +29,7 @@ const IC = {
   edit: '<path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/>',
   video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/>',
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff: '<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.7 8.3 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   moon: '<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   apps: '<rect x="5" y="2" width="14" height="20" rx="2.5"/><path d="M11 18h2"/>',
@@ -238,6 +239,7 @@ async function carregar(...nomes) {
       S[nome] = Array.isArray(r.value) ? r.value : [];
       S.erro[nome] = null;
       if (nome === 'notifs') conferirUrgentes();
+      if (nome === 'alerts') avisarChamadas();
     } else if (r.reason.status !== 401) {
       S.erro[nome] = r.reason.message;
     }
@@ -348,9 +350,24 @@ async function iniciar() {
 }
 $('rede-tentar').onclick = () => { mostrarTela('carga'); iniciar(); };
 
+// Olho no campo Senha do login: mostra ou esconde o que foi digitado, sem tirar o cursor do campo.
+function verSenhaLogin(mostrar) {
+  const campo = $('login-senha'), botao = $('login-ver-senha');
+  campo.type = mostrar ? 'text' : 'password';
+  const rotulo = mostrar ? 'Esconder a senha' : 'Mostrar a senha';
+  botao.setAttribute('aria-pressed', String(mostrar));
+  botao.setAttribute('aria-label', rotulo); botao.title = rotulo;
+  botao.replaceChildren(ic(mostrar ? 'eyeOff' : 'eye'));
+}
+$('login-ver-senha').addEventListener('mousedown', (e) => e.preventDefault());
+$('login-ver-senha').onclick = () => {
+  verSenhaLogin($('login-senha').type === 'password');
+  $('login-senha').focus();
+};
+
 function mostrarLogin(aviso = '') {
   $('login-recado').textContent = aviso; $('login-recado').hidden = !aviso;
-  $('login-erro').hidden = true; $('login-senha').value = '';
+  $('login-erro').hidden = true; $('login-senha').value = ''; verSenhaLogin(false);
   mostrarTela('login');
   ($('login-email').value ? $('login-senha') : $('login-email')).focus();
 }
@@ -391,7 +408,7 @@ $('form-login').addEventListener('submit', async (e) => {
   botao.disabled = true;
   try {
     await api('POST', '/auth/login', { email, password: senha });
-    $('login-senha').value = '';
+    $('login-senha').value = ''; verSenhaLogin(false);
     await entrar(await api('GET', '/auth/me'));
   } catch (erro) {
     falharEm('login-erro', erro.status === 401 && erro.message === ERRO_PADRAO[401] ? 'E-mail ou senha incorretos.' : erro.message);
@@ -453,6 +470,8 @@ async function entrar(eu) {
   $('f-app').value = '';
   mostrarTela('app');
   irSecao('visao');
+  estadoAvisoWindows = '';
+  desenharAvisoWindows();
   await carregar('devices', 'alerts', 'notifs');
   desenhar();
   iniciarCiclo();
@@ -477,8 +496,25 @@ async function sair() {
 }
 
 // ======================================================== ciclo de consulta
+// Com a aba da Central em segundo plano, o navegador segura os relógios da página e a consulta passa a
+// sair só uma vez por minuto: o chamado do TI chegaria atrasado. O relógio de um worker não sofre isso.
+const relogioWorker = (() => {
+  try {
+    const w = new Worker(URL.createObjectURL(new Blob(['onmessage = (e) => setTimeout(() => postMessage(e.data[0]), e.data[1]);'], { type: 'text/javascript' })));
+    w.fila = new Map(); w.conta = 0;
+    w.onmessage = (e) => { const f = w.fila.get(e.data); w.fila.delete(e.data); if (f) f(); };
+    return w;
+  } catch { return null; }
+})();
+// Chama f depois de ms; devolve a função que cancela.
+function depois(ms, f) {
+  if (!relogioWorker) { const t = setTimeout(f, ms); return () => clearTimeout(t); }
+  const id = ++relogioWorker.conta;
+  relogioWorker.fila.set(id, f); relogioWorker.postMessage([id, ms]);
+  return () => relogioWorker.fila.delete(id);
+}
 let cicloAtual = 0, relogioCiclo = null, volta = 0;
-function pararCiclo() { cicloAtual += 1; clearTimeout(relogioCiclo); }
+function pararCiclo() { cicloAtual += 1; if (relogioCiclo) relogioCiclo(); relogioCiclo = null; }
 function iniciarCiclo() {
   pararCiclo();
   const meu = cicloAtual;
@@ -486,9 +522,9 @@ function iniciarCiclo() {
     if (meu !== cicloAtual || !S.me) return;
     volta += 1;
     await atualizar(volta % 3 === 0);
-    if (meu === cicloAtual && S.me) relogioCiclo = setTimeout(passo, 4000);
+    if (meu === cicloAtual && S.me) relogioCiclo = depois(4000, passo);
   };
-  relogioCiclo = setTimeout(passo, 4000);
+  relogioCiclo = depois(4000, passo);
 }
 // Máquinas, alertas, notificações, sites nos navegadores e aplicativos a cada 4 s. O resto, só o que está na tela, a cada 12 s.
 async function atualizar(lento) {
@@ -503,6 +539,7 @@ async function atualizar(lento) {
   await Promise.all(tarefas);
   if (!S.me) return;
   if (S.secao === 'notificacoes') marcarLidas();
+  desenharAvisoWindows();   // a permissão pode mudar pelo cadeado do navegador
   if (document.querySelector('dialog[open]')) S.pendente = true; else desenhar();
 }
 
@@ -572,15 +609,112 @@ async function marcarLidas() {
   if (S.me) { desenharTopo(); if (S.secao === 'notificacoes') desenharNotificacoes(); }
 }
 
+// ================================= aviso do Windows (só quando a atendente chama o TI)
+// É a notificação do próprio navegador, que aparece por cima de qualquer janela, como a do WhatsApp Web.
+// Só o "Chamou o TI" usa esse aviso; nada mais sobe por cima das outras telas. Cada chamado avisa uma vez;
+// se a atendente chamar de novo com o alerta ainda aberto, o servidor renova a hora do alerta e o aviso sai outra vez.
+const CHAVE_CHAMADAS = 'pontual.central.chamadas-avisadas';
+const TEXTO_CHAMADO = 'Chamou o TI';
+function avisarChamadas() {
+  let feitos;
+  try { feitos = JSON.parse(localStorage.getItem(CHAVE_CHAMADAS) || '{}') || {}; } catch { feitos = {}; }
+  const agora = Date.now();
+  let mudou = false;
+  for (const a of S.alerts || []) {
+    if (a.text !== TEXTO_CHAMADO) continue;
+    const d = dataDe(a.at);
+    if (!d || (feitos[a.id] || 0) >= d.getTime()) continue;
+    feitos[a.id] = d.getTime(); mudou = true;
+    // Chamado de mais de 10 minutos (a Central estava fechada na hora) fica só na lista de alertas.
+    if (agora - d.getTime() < 10 * 60000) notificarChamado(a);
+  }
+  if (!mudou) return;
+  const abertos = new Set((S.alerts || []).map((a) => a.id));
+  for (const id of Object.keys(feitos)) if (!abertos.has(id)) delete feitos[id];
+  try { localStorage.setItem(CHAVE_CHAMADAS, JSON.stringify(feitos)); } catch { /* sem armazenamento: só não lembra */ }
+}
+function avisoWindowsPossivel() { return 'Notification' in window && window.isSecureContext; }
+function abrirAlertasPeloAviso() {
+  if (!S.me) return;
+  for (const d of document.querySelectorAll('dialog[open]')) d.close();
+  fecharGaveta(); irSecao('alertas');
+}
+// O Opera GX segura até a troca de aba o aviso mostrado por service worker e o que usa "renotify" (provado em
+// 03/12/2026 com o banco de notificações do Windows). O aviso direto da página, sem renotify, sai na hora.
+// Uma versão anterior registrou o service worker sw-avisos.js: aqui ele é removido de quem ainda o tem.
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.getRegistrations()
+    .then((rs) => { for (const r of rs) if (r.active && /\/central\/sw-avisos\.js$/.test(r.active.scriptURL)) r.unregister(); })
+    .catch(() => { /* sem acesso: nada a remover */ });
+}
+function notificarChamado(a, teste = false) {
+  if (!avisoWindowsPossivel() || Notification.permission !== 'granted') return;
+  const titulo = teste ? 'Teste: aviso do Windows ligado' : `${texto(a.deviceLabel)} chamou o TI`;
+  const opcoes = {
+    body: teste ? 'É assim que vai aparecer quando uma atendente chamar o TI.' : 'Pediu ajuda pelo Terminal. Clique para ver os alertas.',
+    // Sem "renotify": o Opera GX segura até a troca de aba todo aviso que usa essa opção (provado em 03/12/2026).
+    // Por isso cada chamada tem a própria etiqueta (alerta + hora): uma nova chamada da mesma atendente gera balão novo.
+    tag: teste ? `chamado-teste-${Date.now()}` : `chamado-${a.id}-${dataDe(a.at)?.getTime() || Date.now()}`, requireInteraction: !teste, data: { teste },
+  };
+  try {
+    const n = new Notification(titulo, opcoes);
+    n.onclick = () => { window.focus(); n.close(); if (!teste) abrirAlertasPeloAviso(); };
+  } catch { /* navegador recusou: o chamado continua na lista de alertas */ }
+}
+// Linha na tela de Alertas que diz se o aviso está ligado neste navegador e, se não estiver, como ligar.
+let estadoAvisoWindows = '';
+function desenharAvisoWindows() {
+  const caixa = $('aviso-windows');
+  if (!caixa) return;
+  const estado = !avisoWindowsPossivel() ? 'inseguro' : Notification.permission;
+  if (estado === estadoAvisoWindows) return;
+  estadoAvisoWindows = estado;
+  let filhos;
+  if (estado === 'granted') {
+    const testar = el('button', { type: 'button', className: 'btn claro p', textContent: 'Testar' });
+    testar.onclick = () => notificarChamado(null, true);
+    filhos = [ic('bell', 18), el('span', { textContent: 'Aviso do Windows ligado neste navegador: quando uma atendente chamar o TI, ele aparece por cima de qualquer tela.' }), testar];
+  } else if (estado === 'default') {
+    const ligar = el('button', { type: 'button', className: 'btn p', textContent: 'Ligar aviso' });
+    ligar.onclick = async () => {
+      try { await Notification.requestPermission(); } catch { /* navegador antigo */ }
+      estadoAvisoWindows = ''; desenharAvisoWindows();
+      if (Notification.permission === 'granted') notificarChamado(null, true);
+    };
+    filhos = [ic('bell', 18), el('span', { textContent: 'Ligue o aviso do Windows para saber na hora, mesmo com outra janela na frente, quando uma atendente chamar o TI.' }), ligar];
+  } else if (estado === 'denied') {
+    filhos = [ic('alert', 18), el('span', { textContent: 'O navegador bloqueou os avisos desta página. Clique no cadeado (ou no "Não seguro") ao lado do endereço, libere "Notificações" e recarregue a página.' })];
+  } else {
+    const ua = navigator.userAgent, flags = /OPR\//.test(ua) ? 'opera://flags' : /Edg\//.test(ua) ? 'edge://flags' : 'chrome://flags';
+    filhos = [ic('alert', 18), el('span', { textContent: `Para o aviso do Windows funcionar neste computador: abra ${flags}, procure "Insecure origins treated as secure", escreva ${location.origin}, escolha Enabled e reinicie o navegador. Depois volte aqui e clique em Ligar aviso.` })];
+  }
+  caixa.classList.toggle('falhou', estado === 'denied' || estado === 'inseguro');
+  caixa.replaceChildren(...filhos);
+  caixa.hidden = false;
+}
+
 // ============================================================== navegação
+// Troca de página: a página nova entra subindo e os blocos dela aparecem em cascata (CSS .pagina-entra).
+// A classe sai ao terminar, para não deixar transform no painel (atrapalharia o que é position: fixed dentro dele).
+function animarPagina(p) {
+  clearTimeout(p._fimEntrada);
+  p.classList.remove('pagina-entra');
+  void p.offsetWidth;   // reinicia a animação mesmo se a página anterior ainda estava entrando
+  p.classList.add('pagina-entra');
+  p._fimEntrada = setTimeout(() => p.classList.remove('pagina-entra'), 800);
+}
 const SECOES = { visao: 'devices', apps: 'items', chrome: 'chrome', aplicativos: 'aplicativos', alertas: 'alerts', notificacoes: 'notifs', assistente: 'assistente', auditoria: 'audit', admins: 'admins' };
 function irSecao(secao) {
   if (!pode(FONTES[SECOES[secao]][1])) secao = 'visao';
   if (S.secao === 'notificacoes' && secao !== 'notificacoes') S.novas.clear();
+  const mudou = S.secao !== secao;
   S.secao = secao;
   S.assin = {};
   for (const b of document.querySelectorAll('.menu [data-secao]')) { if (b.dataset.secao === secao) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
-  for (const p of document.querySelectorAll('[data-painel]')) p.hidden = p.dataset.painel !== secao;
+  for (const p of document.querySelectorAll('[data-painel]')) {
+    p.hidden = p.dataset.painel !== secao;
+    if (!p.hidden && mudou) animarPagina(p);
+  }
   esconderRecado();
   desenhar();
   window.scrollTo(0, 0);
@@ -593,16 +727,44 @@ for (const b of document.querySelectorAll('.menu [data-secao]')) b.onclick = () 
 $('sino').onclick = () => irSecao('notificacoes');
 
 // Modo escuro: a escolha fica gravada neste navegador (ver tema.js).
-function desenharBotoesTema() {
+// O ícone é a animação do sol e da lua (tema-anim.js), que toca no clique; sem ela, ficam os ícones parados.
+const animTema = new Map();
+function desenharBotoesTema(animar = false) {
   const escuro = Tema.atual() === 'escuro';
   for (const b of [$('tema'), $('tema-entrada')]) {
-    b.replaceChildren(ic(escuro ? 'sun' : 'moon', b.id === 'tema' ? 18 : 20));
+    const tam = b.id === 'tema' ? 18 : 20;
+    if (!animTema.has(b)) animTema.set(b, window.TemaAnim ? TemaAnim.criar(tam, escuro) : null);
+    const anim = animTema.get(b);
+    if (anim) anim.ir(escuro, animar);
+    b.replaceChildren(anim ? anim.caixa : ic(escuro ? 'sun' : 'moon', tam));
     if (b.id === 'tema') b.append(el('span', { className: 'rot' }, escuro ? 'Modo claro' : 'Modo escuro'));
     b.setAttribute('aria-label', escuro ? 'Ativar o modo claro' : 'Ativar o modo escuro');
     b.title = escuro ? 'Modo claro' : 'Modo escuro';
   }
 }
-for (const b of [$('tema'), $('tema-entrada')]) b.onclick = () => { Tema.trocar(); desenharBotoesTema(); };
+// A troca de tema nasce no botão: um círculo com o tema novo cresce a partir dele até cobrir a página.
+// Usa a transição de página do navegador (View Transitions); sem ela, ou com "menos movimento" no Windows, troca direto.
+// Durante a troca as transições de cor do CSS ficam desligadas (classe trocando-tema), para o círculo já mostrar as cores finais.
+function trocarTema(botao) {
+  const trocar = () => {
+    document.documentElement.classList.add('trocando-tema');
+    Tema.trocar();
+    desenharBotoesTema(true);
+  };
+  const soltar = () => requestAnimationFrame(() => document.documentElement.classList.remove('trocando-tema'));
+  const calmo = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!document.startViewTransition || calmo) { trocar(); soltar(); return; }
+  const r = botao.getBoundingClientRect();
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const raio = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  const t = document.startViewTransition(trocar);
+  t.ready.then(() => document.documentElement.animate(
+    { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${raio}px at ${x}px ${y}px)`] },
+    { duration: 650, easing: 'cubic-bezier(0.4, 0, 0.2, 1)', pseudoElement: '::view-transition-new(root)' },
+  )).catch(() => {});
+  t.finished.finally(soltar);
+}
+for (const b of [$('tema'), $('tema-entrada')]) b.onclick = () => trocarTema(b);
 desenharBotoesTema();
 for (const b of document.querySelectorAll('[data-visao]')) b.onclick = () => { S.visao = b.dataset.visao; desenharVisao(); };
 for (const b of document.querySelectorAll('[data-aparelho]')) b.onclick = () => { S.aparelho = b.dataset.aparelho; desenharVisao(); };
@@ -611,7 +773,15 @@ function fecharMenuEu() { $('menu-eu').hidden = true; }
 $('sair').onclick = () => sair();
 
 // Menu lateral recolhido (só os ícones): a escolha fica gravada neste navegador.
-function aplicarRecolhido(sim) {
+// O ícone do botão é a animação da seta que vira menu (menu-anim.js), que toca no clique; sem ela, fica a seta parada.
+let animMenu;
+function aplicarRecolhido(sim, animar = false) {
+  if (animMenu === undefined) {
+    animMenu = window.MenuAnim ? MenuAnim.criar(18, sim) : null;
+    const velho = $('recolher').querySelector('svg, [data-ic]');
+    if (animMenu && velho) velho.replaceWith(animMenu.caixa);
+  }
+  if (animMenu) animMenu.ir(sim, animar);
   $('app-ad').classList.toggle('recolhido', sim);
   $('recolher').setAttribute('aria-pressed', String(sim));
   const r = $('recolher').querySelector('.rot'); if (r) r.textContent = sim ? 'Abrir menu' : 'Recolher menu';
@@ -620,10 +790,32 @@ function aplicarRecolhido(sim) {
 try { aplicarRecolhido(localStorage.getItem('pontual.central.recolhido') === '1'); } catch (e) { aplicarRecolhido(false); }
 $('recolher').onclick = () => {
   const sim = !$('app-ad').classList.contains('recolhido');
-  aplicarRecolhido(sim);
+  aplicarRecolhido(sim, true);
   try { localStorage.setItem('pontual.central.recolhido', sim ? '1' : '0'); } catch (e) { /* vale até recarregar */ }
 };
 document.addEventListener('click', (e) => { if (!$('menu-eu').hidden && !e.target.closest('.eu-caixa')) fecharMenuEu(); });
+
+// Ida para a Central Neural: um portal escuro (as cores da Neural) se abre a partir do botão, com o orbe da IA no meio.
+// A tela de carga da Neural é igual a ele (mesmo orbe, mesmo texto), e ela se abre do orbe quando fica pronta (neural.js, chegadaDoPortal).
+// Ctrl/Shift/clique do meio abrem a Neural do jeito normal; com "menos movimento" no Windows vai direto.
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[href^="/central/neural"]');
+  if (!a || e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.shiftKey || e.metaKey || e.altKey || a.target === '_blank') return;
+  try { sessionStorage.setItem('pontual.portal-neural', '1'); } catch (erro) { /* a Neural só abre sem a animação */ }
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('.portal-neural')) return;
+  e.preventDefault();
+  const r = a.getBoundingClientRect();
+  const x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const raio = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+  const portal = el('div', { className: 'portal-neural', role: 'status' },
+    el('span', { className: 'portal-orbe', 'aria-hidden': 'true' }), el('p', {}, 'Conectando ao cérebro da IA…'));
+  document.body.append(portal);
+  const ir = () => { location.href = a.href; };
+  portal.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${raio}px at ${x}px ${y}px)`] },
+    { duration: 650, easing: 'cubic-bezier(0.7, 0, 0.3, 1)', fill: 'both' }).finished.then(() => setTimeout(ir, 300), ir);
+});
+// Voltando da Neural pelo botão Voltar, o navegador pode reabrir esta página como estava: o portal sai.
+window.addEventListener('pageshow', (e) => { if (e.persisted) for (const p of document.querySelectorAll('.portal-neural')) p.remove(); });
 
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;

@@ -10,6 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Sora:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="icon" href="data:,">
 <link href="/central/neural/neural.css" rel="stylesheet">
+<link href="/central/neural/funil.css" rel="stylesheet">
 </head>
 <body>
 
@@ -29,6 +30,7 @@
       <button type="button" data-ir="mapa"><i data-ic="cerebro"></i><span>Cérebro Neural</span></button>
       <button type="button" data-ir="conversa"><i data-ic="papo"></i><span>Conversar com a IA</span></button>
       <button type="button" data-ir="faltas"><i data-ic="relogio"></i><span>Mensagens de quem faltou</span><em class="alerta" id="n-faltas" hidden></em></button>
+      <button type="button" data-ir="funil"><i data-ic="raio"></i><span>Funil de atendimento</span><em class="alerta" id="n-funil" hidden></em></button>
       <button type="button" data-ir="aprovar"><i data-ic="balao"></i><span>Mensagens para aprovar</span><em class="alerta" id="n-aprovar" hidden></em></button>
       <button type="button" data-ir="roteiros"><i data-ic="roteiro"></i><span>Roteiros</span><em id="n-roteiros"></em></button>
       <button type="button" data-ir="documentos"><i data-ic="documento"></i><span>Documentos</span><em id="n-documentos"></em></button>
@@ -92,6 +94,7 @@
     <section class="vista rolagem" data-vista="aprendizado" hidden><div class="conteudo" id="v-aprendizado"></div></section>
     <section class="vista rolagem" data-vista="horarios" hidden><div class="conteudo" id="v-horarios"></div></section>
     <section class="vista rolagem" data-vista="faltas" hidden><div class="conteudo" id="v-faltas"></div></section>
+    <section class="vista rolagem" data-vista="funil" hidden><div class="conteudo" id="v-funil"></div></section>
     <section class="vista rolagem" data-vista="aprovar" hidden><div class="conteudo" id="v-aprovar"></div></section>
     <section class="vista rolagem" data-vista="crm" hidden><div class="conteudo" id="v-crm"></div></section>
     <section class="vista rolagem" data-vista="nexus" hidden><div class="conteudo" id="v-nexus"></div></section>
@@ -128,9 +131,9 @@
 
 <dialog id="dlg-ranking" aria-labelledby="rank-titulo"><form class="dlg" novalidate>
   <h2 id="rank-titulo">Ranking de venda</h2><p id="rank-explica"></p>
-  <label>Posição de venda dentro do banco<select class="campo" id="rank-pos"></select></label>
-  <label>De onde veio o ranking (opcional)<input class="campo" id="rank-nota" maxlength="200" autocomplete="off" placeholder="Ex.: Nov/2026: 32 propostas pagas"></label>
-  <p class="nota">A IA passa a responder com esta ordem quando a atendente perguntar qual é o melhor roteiro do banco ou o que vende mais.</p>
+  <label>Posição dentro do banco<select class="campo" id="rank-pos"></select></label>
+  <label>Motivo de fixar (opcional)<input class="campo" id="rank-nota" maxlength="200" autocomplete="off" placeholder="Ex.: campanha do banco em dezembro"></label>
+  <p class="nota">A IA responde com esta ordem quando a atendente pergunta qual é o melhor roteiro do banco ou o que vende mais.</p>
   <p class="erro" id="rank-erro" role="alert" hidden></p>
   <div class="acoes"><button type="button" class="btn claro" data-fechar>Cancelar</button><button type="submit" class="btn">Salvar</button></div>
 </form></dialog>
@@ -196,5 +199,6 @@
 <script src="/central/neural/siape.js"></script>
 <script src="/central/neural/motivos.js"></script>
 <script src="/central/neural/conversa.js"></script>
+<script src="/central/neural/funil.js"></script>
 </body>
 </html>

@@ -51,7 +51,7 @@ public static partial class DbInitializer
             "TextSettings", "AssistantScripts", "AssistantProfiles", "AssistantMessages",
             "KnowledgeLinks", "KnowledgeSuggestions", "AssistantFeedback", "AttendantInsights", "WhatsAppCaptures", "CoverageReplies",
             "ChromeSites", "ChromeDeviceSites", "AppDecisions", "DeviceApps", "AssistantUsage", "ScreenRecordings", "CrmEvents", "CrmReplies",
-            "NexusConsultas", "SavedTexts", "StickyNotes", "AttendantInsightHistory", "ManualVersions", "RhApiKeys", "CrmOutcomes", "RhQuestions", "RhPersonas", "RhPersonaVersions", "RhTokens",
+            "NexusConsultas", "SavedTexts", "StickyNotes", "AttendantInsightHistory", "ManualVersions", "RhApiKeys", "CrmOutcomes", "AgreementSales", "CommunicationExamples", "FunnelTypes", "FunnelGreetings", "FunnelLeads", "RhQuestions", "RhPersonas", "RhPersonaVersions", "RhTokens",
         ];
 
         foreach (var statement in Statements(db))
@@ -550,6 +550,8 @@ public static partial class DbInitializer
         await SeedScriptsAsync(db, scope.ServiceProvider);
         await SeedSystemsAsync(db, scope.ServiceProvider);
         await ApplyAnswersAsync(db, scope.ServiceProvider);
+        await ManualUpdates.ApplyAsync(db, scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime,
+            scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Pontual.Manual"));
         await SeedAgreementsAsync(db, scope.ServiceProvider);
 
         if (!await db.Settings.AnyAsync(s => s.Key == Setting.ConfigVersion))

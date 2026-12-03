@@ -147,14 +147,24 @@ class MapaNeural {
       }
       // Grupos num arco que abre no máximo o ângulo recebido. Cada grupo tem a sua distância (o grupo aberto e
       // grande vai mais para fora, os recolhidos ficam perto); tudo se afasta junto até caber no ângulo.
+      // Com muitos grupos, um arco só empurra tudo para muito longe; então os grupos podem ir em duas ou três
+      // fileiras intercaladas (um perto, o vizinho um pouco mais fora). Fica o número de fileiras que deixa o
+      // cacho mais perto do nó.
       const folga = 110, base = fs.map((f) => no.r + 250 + f.C);
-      let k = 1;
-      const larguras = () => fs.map((f, i) => 2 * Math.asin(Math.min(0.999, (f.C + folga / 2) / (base[i] * k))));
-      while (larguras().reduce((s, x) => s + x, 0) > abre) k *= 1.04;
-      const lg = larguras(), total = lg.reduce((s, x) => s + x, 0);
-      k *= no.mult || 1;   // afastamento extra pedido pela conferência de colisão
+      const passo = Math.max(150, 2 * Math.max(...fs.map((f) => f.C)) + 40);
+      const montar = (linhas) => {
+        let k = 1;
+        const dist = (i) => base[i] * k + (i % linhas) * passo;
+        const larguras = () => fs.map((f, i) => 2 * Math.asin(Math.min(0.999, (f.C + folga / 2) / dist(i))) / linhas);
+        while (larguras().reduce((s, x) => s + x, 0) > abre) k *= 1.04;
+        return { k, linhas, lg: larguras(), longe: Math.max(...fs.map((f, i) => dist(i) + f.C)) };
+      };
+      let melhor = montar(1);
+      for (let linhas = 2; linhas <= 3 && fs.length >= linhas * 2; linhas++) { const outra = montar(linhas); if (outra.longe < melhor.longe) melhor = outra; }
+      const { lg, linhas } = melhor, total = lg.reduce((s, x) => s + x, 0);
+      const k = melhor.k * (no.mult || 1);   // afastamento extra pedido pela conferência de colisão
       let t = -total / 2;
-      fs.forEach((f, i) => { no.plano.push({ f, d: base[i] * k, t: t + lg[i] / 2 }); t += lg[i]; });
+      fs.forEach((f, i) => { no.plano.push({ f, d: base[i] * k + (i % linhas) * passo, t: t + lg[i] / 2 }); t += lg[i]; });
       no.C = Math.max(...no.plano.map((item) => item.d + item.f.C));
     };
 
@@ -583,12 +593,21 @@ class MapaNeural {
       if (!this.ehFolha(no)) {
         // Ramo e grupo: nome centralizado numa etiqueta escura, do lado de dentro (o leque abre para fora).
         // Encostada no círculo: no ramo, do lado de fora (perto do núcleo não cabe); no grupo, do lado do ramo (a coluna de pontas fica fora).
-        const alto = no.tipo === 'ramo' ? 22 : 19, fora = no.tipo === 'ramo' ? 1 : -1, ux = fora * Math.cos(no.ang), uy = fora * Math.sin(no.ang);
-        const recuo = (no.r * z + 3) * (Math.abs(ux) + Math.abs(uy)) + 4 + Math.abs(ux) * (largura / 2 + 9) + Math.abs(uy) * (alto / 2);
-        // Grupo: nome logo abaixo do círculo (a coluna de pontas fica ao lado, e o nome do ramo fica para fora).
-        const cx = no.tipo === 'ramo' ? p.x + ux * recuo : p.x, y = no.tipo === 'ramo' ? p.y + uy * recuo : p.y + no.r * z + 4 + alto / 2;
-        const caixa = [cx - largura / 2 - 9, y - alto / 2, cx + largura / 2 + 9, y + alto / 2];
-        if (!forte && ocupados.some((o) => caixa[0] < o[2] && caixa[2] > o[0] && caixa[1] < o[3] && caixa[3] > o[1])) continue;
+        // Se o lado de fora do ramo estiver tomado pelos grupos dele, o nome vai para o lado de dentro (virado para o núcleo).
+        const alto = no.tipo === 'ramo' ? 22 : 19, livre = (c) => !ocupados.some((o) => c[0] < o[2] && c[2] > o[0] && c[1] < o[3] && c[3] > o[1]);
+        const lugar = (fora) => {
+          const ux = fora * Math.cos(no.ang), uy = fora * Math.sin(no.ang);
+          const recuo = (no.r * z + 3) * (Math.abs(ux) + Math.abs(uy)) + 4 + Math.abs(ux) * (largura / 2 + 9) + Math.abs(uy) * (alto / 2);
+          // Grupo: nome logo abaixo do círculo (a coluna de pontas fica ao lado, e o nome do ramo fica para fora).
+          const cx = no.tipo === 'ramo' ? p.x + ux * recuo : p.x, y = no.tipo === 'ramo' ? p.y + uy * recuo : p.y + no.r * z + 4 + alto / 2;
+          return { cx, y, caixa: [cx - largura / 2 - 9, y - alto / 2, cx + largura / 2 + 9, y + alto / 2] };
+        };
+        // Ainda tomado (o lado de dentro bate no núcleo): logo acima ou logo abaixo do círculo.
+        const emCima = (lado) => { const cx = p.x, y = p.y + lado * (no.r * z + 6 + alto / 2); return { cx, y, caixa: [cx - largura / 2 - 9, y - alto / 2, cx + largura / 2 + 9, y + alto / 2] }; };
+        let pos = lugar(1);
+        if (no.tipo === 'ramo' && !livre(pos.caixa)) pos = [lugar(-1), emCima(Math.sin(no.ang) >= 0 ? 1 : -1), emCima(Math.sin(no.ang) >= 0 ? -1 : 1)].find((c) => livre(c.caixa)) || pos;
+        const { cx, y, caixa } = pos;
+        if (!forte && !livre(caixa)) continue;
         ocupados.push(caixa);
         const cor = ctx.fillStyle;
         ctx.shadowBlur = 0; ctx.beginPath();

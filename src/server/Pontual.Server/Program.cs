@@ -80,8 +80,15 @@ builder.Services.AddSingleton<CrmQueue>();
 builder.Services.AddSingleton(services => new Pontual.Server.Assistant.CrmClient(services.GetRequiredService<TimeProvider>()));
 if (backgroundWork) { builder.Services.AddHostedService<CrmWorker>(); }
 if (backgroundWork) { builder.Services.AddHostedService<Pontual.Server.Assistant.CrmLostWorker>(); }
+// Funil de atendimento: cliente de tráfego que acabou de escrever ganha na hora a saudação do tipo dele, no jeito da atendente.
+builder.Services.AddSingleton<Pontual.Server.Assistant.FunnelQueue>();
+if (backgroundWork) { builder.Services.AddHostedService<Pontual.Server.Assistant.FunnelWorker>(); }
 // Desfecho dos atendimentos: a etapa do cartão de cada cliente no CRM (Ganho, Perdido…), conferida aos poucos.
 if (backgroundWork) { builder.Services.AddHostedService<Pontual.Server.Assistant.CrmOutcomeWorker>(); }
+// Ranking automático dos roteiros: a IA lê cada venda fechada uma vez e o ranking sai das vendas dos últimos 90 dias.
+if (backgroundWork) { builder.Services.AddHostedService<Pontual.Server.Assistant.AgreementSalesWorker>(); }
+// Exemplos reais de comunicação (2ª etapa do manual): pares cliente → atendente do CRM e o vetor da busca por semelhança, sem a IA paga.
+if (backgroundWork) { builder.Services.AddHostedService<Pontual.Server.Assistant.CommunicationExamplesWorker>(); }
 // Valor liberado do SIAPE: todo mês a Central lê a base no SQL da Kamila, a IA escreve e a mensagem sai pelo CRM.
 builder.Services.AddSingleton<Pontual.Server.Assistant.ISiapeSource, Pontual.Server.Assistant.SqlSiapeSource>();
 if (backgroundWork) { builder.Services.AddHostedService<Pontual.Server.Assistant.SiapeMarginWorker>(); }
@@ -142,6 +149,10 @@ builder.Services.AddRateLimiter(options =>
 });
 
 var app = builder.Build();
+// O modelo da busca por semelhança (fora do pacote; sem ele, a busca dos exemplos usa as palavras).
+Pontual.Server.Assistant.TextEmbedder.Start(
+    Pontual.Server.Assistant.TextEmbedder.Folders(app.Configuration["Embeddings:Folder"], app.Services.GetRequiredService<DataFolder>().Path),
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Pontual.Busca"));
 
 await DbInitializer.InitializeAsync(app.Services);
 
@@ -316,9 +327,11 @@ SharedPhoneEndpoints.Map(api);
 AssistantEndpoints.Map(api);
 NeuralEndpoints.Map(api);
 NeuralChatEndpoints.Map(api);
+NeuralExamplesEndpoints.Map(api);
 RhEndpoints.Map(api);
 CoverageEndpoints.Map(api);
 CrmEndpoints.Map(api);
+FunnelEndpoints.Map(api);
 CrmReasonsEndpoints.Map(api);
 NexusEndpoints.Map(api);
 SiapeEndpoints.Map(api);

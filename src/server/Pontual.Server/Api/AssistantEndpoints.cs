@@ -234,6 +234,24 @@ public static class AssistantEndpoints
 
     private static string? Join(string? a, string? b) => a is null ? b : b is null ? a : a + "\n\n" + b;
 
+    /// <summary>
+    /// Com uma conversa do WhatsApp aberta na frente, os exemplos reais da Pontual mais parecidos com o fim dela, para a
+    /// IA calibrar a resposta pronta que a atendente costuma pedir. Nulo sem WhatsApp na frente ou sem exemplo parecido.
+    /// </summary>
+    private static async Task<string?> ExamplesForScreenAsync(PontualDb db, Device device, string? screenText, ScreenBody? screen, CancellationToken ct)
+    {
+        var whatsapp = screenText is null ? null
+            : screen?.Parts?.FirstOrDefault(p => p is { Kind: "whatsapp", Active: true } && !string.IsNullOrWhiteSpace(p.Text))?.Text;
+        if (whatsapp is null)
+        {
+            return null;
+        }
+
+        var tail = whatsapp.Trim();
+        var examples = await CommunicationExamples.PromptAsync(db, device.AttendantName ?? "", tail.Length <= 400 ? tail : tail[^400..], ct);
+        return examples.Length > 0 ? examples.Trim() : null;
+    }
+
     private static (string? Text, byte[]? Image, string Note) ReadScreen(ScreenBody? screen)
     {
         if (screen is null)
@@ -427,7 +445,7 @@ public static class AssistantEndpoints
             var request = await BuildRequestAsync(db, device, apiKey, conversationId, now, status => SendAsync(context, new { status }, ct), ct)
                 with
                 {
-                    ScreenText = Join(screen.Text, AppsText(body.Apps)),
+                    ScreenText = Join(Join(screen.Text, await ExamplesForScreenAsync(db, device, screen.Text, body.Screen, ct)), AppsText(body.Apps)),
                     ScreenImage = screen.Image,
                     Usage = new AssistantUsageTag(UsageKind.Question, device.Id, asked.Id),
                 };

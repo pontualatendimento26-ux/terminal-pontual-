@@ -23,7 +23,7 @@ public static class NeuralEndpoints
     private sealed record ItemBody(
         string? Kind, string? Title, string? Description, string? Category, string? Bank, string? Keywords,
         string? Content, string? AiInstructions, string? Notes, bool? Enabled, bool? StaffOnly,
-        string? Uf, int? SalesRank, string? SalesNote, Dictionary<string, string?>? Details);
+        string? Uf, int? SalesRank, string? SalesNote, Dictionary<string, string?>? Details, bool? RankPinned = null);
     private sealed record LinkBody(Guid? From, Guid? To);
     private sealed record SuggestionBody(string? Title, string? Detail, string? ProposedContent, string? Bank, string? Category);
     private sealed record ApproveBody(string? CreateKind, Guid? ItemId, string? Title, string? Content, string? Bank, string? Category, string? Description);
@@ -86,6 +86,8 @@ public static class NeuralEndpoints
         uf = s.Uf,
         salesRank = s.SalesRank,
         salesNote = s.SalesNote,
+        rankPinned = s.RankPinned,
+        salesCount = s.SalesCount,
         details = Agreements.Parse(s.DetailsJson),
     };
 
@@ -100,7 +102,7 @@ public static class NeuralEndpoints
                 keywords = s.Keywords, enabled = s.Enabled, staffOnly = s.StaffOnly, chars = s.Content.Length, createdAt = s.CreatedAt, updatedAt = s.UpdatedAt,
                 updatedBy = s.UpdatedByName, source = s.Source, fileName = s.FileName, fileSize = s.FileSize,
                 fileStatus = s.FileStatus, fileError = s.FileError, hasInstructions = s.AiInstructions != "",
-                uf = s.Uf, salesRank = s.SalesRank, salesNote = s.SalesNote, detailsJson = s.DetailsJson,
+                uf = s.Uf, salesRank = s.SalesRank, salesNote = s.SalesNote, rankPinned = s.RankPinned, salesCount = s.SalesCount, detailsJson = s.DetailsJson,
             })
             .ToListAsync(ct);
         var links = await db.KnowledgeLinks.AsNoTracking().Select(l => new { id = l.Id, from = l.FromId, to = l.ToId }).ToListAsync(ct);
@@ -219,6 +221,10 @@ public static class NeuralEndpoints
                 manual = settings.GetValueOrDefault(TextSetting.AssistantInstructions, ""),
             },
             limits = new { item = KnowledgeLimits.Item, upload = KnowledgeLimits.Upload, extensions = DocumentText.Extensions, title = MaxTitle, manual = AssistantEndpoints.MaxGeneralInstructions },
+            // Ranking automático dos roteiros: as vendas fechadas no CRM dos últimos 90 dias.
+            sales = await AgreementSales.SummaryAsync(db, now, ct),
+            // Exemplos reais de comunicação (ramo Manual de comunicação): pares cliente → atendente colhidos do CRM.
+            examples = await NeuralExamplesEndpoints.CountsAsync(db, ct),
             siape = new
             {
                 configured = SiapeMargin.Access(settings) is not null,
@@ -443,6 +449,12 @@ public static class NeuralEndpoints
             }
 
             item.SalesRank = rank;
+            // Marcar a posição à mão fixa o roteiro ali; "automático" (RankPinned falso) devolve a posição às vendas.
+            item.RankPinned = body.RankPinned ?? rank > 0;
+        }
+        else if (body.RankPinned is { } pinned)
+        {
+            item.RankPinned = pinned;
         }
 
         if (body.SalesNote is not null)
@@ -524,6 +536,12 @@ public static class NeuralEndpoints
 
         await audit.SaveAsync(db, AuditInfo.By(admin, "neural.item.update",
             $"{admin.Name} alterou o {KnowledgeKind.Label(item.Kind)} \"{item.Title}\" da base da assistente{(item.Enabled ? "" : " (desligado)")}", "assistant-script", item.Id), cancellationToken: ct);
+        if (body.SalesRank is not null || body.RankPinned is not null || body.Bank is not null || body.Kind is not null)
+        {
+            // O resto do banco se acomoda à posição fixada (ou solta) agora, sem esperar a próxima rodada.
+            await AgreementSales.RankAsync(db, time.GetUtcNow().UtcDateTime, ct);
+        }
+
         return Results.Ok(Meta(item));
     }
 

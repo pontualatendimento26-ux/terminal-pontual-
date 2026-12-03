@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Pontual.Server.Api;
 using Pontual.Server.Data;
 
 namespace Pontual.Server.Assistant;
@@ -275,6 +276,31 @@ public sealed class CrmClient
         catch (CrmFailure)
         {
             return "";
+        }
+    }
+
+    /// <summary>
+    /// O banco e o órgão do cadastro do cliente no CRM (rota da tela do bate-papo). Vêm da lista do SIAPE: o banco é o do
+    /// contrato que o cliente JÁ tem, não o da venda. Vazios se o CRM não tem cadastro ou não respondeu.
+    /// </summary>
+    public async Task<(string Bank, string Organ)> ClientAsync(CrmAccess access, string phone, CancellationToken ct)
+    {
+        try
+        {
+            using var response = await SendAsync(access, HttpMethod.Get, $"/api/crm/{Uri.EscapeDataString(phone)}", null, ct);
+            var json = await ReadAsync(response, ct);
+            if (json.ValueKind != JsonValueKind.Object || !json.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
+            {
+                return ("", "");
+            }
+
+            static string Text(JsonElement scope, string name) =>
+                scope.TryGetProperty(name, out var v) ? v.ValueKind switch { JsonValueKind.String => (v.GetString() ?? "").Trim(), JsonValueKind.Number => v.GetRawText(), _ => "" } : "";
+            return (Input.Truncated(Text(data, "banco"), 120), Input.Truncated(Text(data, "orgao"), 200));
+        }
+        catch (CrmFailure)
+        {
+            return ("", "");
         }
     }
 

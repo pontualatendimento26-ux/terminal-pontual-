@@ -34,6 +34,11 @@ public sealed class PontualDb(DbContextOptions<PontualDb> options) : DbContext(o
     public DbSet<RhApiKey> RhApiKeys => Set<RhApiKey>();
     public DbSet<RhToken> RhTokens => Set<RhToken>();
     public DbSet<CrmOutcome> CrmOutcomes => Set<CrmOutcome>();
+    public DbSet<AgreementSale> AgreementSales => Set<AgreementSale>();
+    public DbSet<CommunicationExample> CommunicationExamples => Set<CommunicationExample>();
+    public DbSet<FunnelType> FunnelTypes => Set<FunnelType>();
+    public DbSet<FunnelGreeting> FunnelGreetings => Set<FunnelGreeting>();
+    public DbSet<FunnelLead> FunnelLeads => Set<FunnelLead>();
     public DbSet<RhQuestion> RhQuestions => Set<RhQuestion>();
     public DbSet<RhClientPersona> RhPersonas => Set<RhClientPersona>();
     public DbSet<RhPersonaVersion> RhPersonaVersions => Set<RhPersonaVersion>();
@@ -158,6 +163,26 @@ public sealed class PontualDb(DbContextOptions<PontualDb> options) : DbContext(o
         {
             e.HasKey(o => o.ConversationId);
             e.HasIndex(o => o.LastAt);
+        });
+
+        modelBuilder.Entity<FunnelGreeting>(e => e.HasIndex(g => new { g.TypeId, g.Attendant }).IsUnique());
+        modelBuilder.Entity<FunnelLead>(e =>
+        {
+            e.HasIndex(l => l.ConversationId);
+            e.HasIndex(l => l.Phone);
+            e.HasIndex(l => l.MessageAt);
+        });
+
+        modelBuilder.Entity<CommunicationExample>(e =>
+        {
+            e.HasIndex(x => x.ReplyFromEventId).IsUnique();
+            e.HasIndex(x => x.ConversationId);
+        });
+
+        modelBuilder.Entity<AgreementSale>(e =>
+        {
+            e.HasKey(o => o.ConversationId);
+            e.HasIndex(o => o.WonAt);
         });
 
         modelBuilder.Entity<AttendantInsightSnapshot>(e =>

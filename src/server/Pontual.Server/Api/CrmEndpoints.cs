@@ -82,6 +82,8 @@ public static class CrmEndpoints
         if (parsed.ConversationId.Length > 0 && parsed.Author == CrmAuthor.Client && parsed.Text.Length > 0)
         {
             queue.Signal(parsed.ConversationId, crmEvent.At);
+            // Funil de atendimento: cliente de tráfego que acabou de chegar ganha a saudação do tipo dele.
+            context.RequestServices.GetService<FunnelQueue>()?.Signal(parsed.ConversationId, crmEvent.At);
         }
 
         return Results.Ok(new { success = true });
@@ -191,6 +193,7 @@ public static class CrmEndpoints
                     .Append("<conversa>\n").Append(transcript).Append("\n</conversa>\n\n")
                     .Append("<mensagens_novas_do_cliente>\n").Append(incoming).Append("\n</mensagens_novas_do_cliente>");
                 input.Append(await LearnedAsync(db, reply.Attendant, ct));
+                input.Append(await CommunicationExamples.PromptAsync(db, reply.Attendant, incoming, ct, conversationId));
                 var request = new AssistantJsonRequest(apiKey, AssistantEndpoints.ModelOf(settings), found, input.ToString(),
                     CrmAgent.Schema, cached, new AssistantUsageTag(UsageKind.Crm));
                 var decision = await CrmAgent.WithoutHandoffAsync(model, request, CrmAgent.ParseDecision(await model.AskJsonAsync(request, ct)), reply.Attendant, ct);
