@@ -12,9 +12,9 @@ Fora: bloqueio do Windows, serviços Windows (Service e Broker), suporte remoto,
 
 - .NET 10. Servidor em ASP.NET Core (APIs mínimas), EF Core com **SQLite** (`data/pontual.db` ao lado do executável, criado na primeira execução).
 - Servidor escuta em `http://0.0.0.0:5080`. Sem TLS nesta versão.
-- Arquivos estáticos em `src/server/Pontual.Server/wwwroot/`: `central/` (Central do TI) e `terminal/` (tela da atendente). `/` redireciona para `/central/`.
-- As duas telas são HTML, CSS e JavaScript puros, sem etapa de build, com o mesmo visual de `prototipos/index.html`.
-- Terminal: WPF (.NET 10) com WebView2, em `src/terminal/Pontual.Terminal.Shell`.
+- Arquivos estáticos em `frontend/web/`: `central/` (Central do TI) e `terminal/` (tela da atendente). `/` redireciona para `/central/`.
+- As duas telas são HTML, CSS e JavaScript puros, sem etapa de build, com o mesmo visual de `docs/prototipos/index.html`.
+- Terminal: WPF (.NET 10) com WebView2, em `frontend/windows/Pontual.Terminal.Shell`.
 - Reutilizar `Pontual.Domain.Authorization.PermissionMatrix` e `Pontual.Domain.Audit.AuditChain`, já prontos e testados.
 
 ## 3. Regras gerais da API

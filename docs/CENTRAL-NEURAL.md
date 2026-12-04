@@ -8,7 +8,7 @@ superadministrador (todas as rotas exigem `config.edit`; o perfil das atendentes
 
 | Parte | Arquivo |
 |---|---|
-| Rotas `/api/v1/neural/...` | `src/server/Pontual.Server/Api/NeuralEndpoints.cs` |
+| Rotas `/api/v1/neural/...` | `backend/Pontual.Server/Api/NeuralEndpoints.cs` |
 | Tetos, busca, divisão em partes, leitura de PDF/DOCX/TXT, ferramentas da IA | `Assistant/Knowledge.cs` |
 | Texto enviado à IA (base inteira ou índice) | `Assistant/AssistantPrompt.cs` |
 | Chamada ao Claude (fluxo, laço de consulta à base, resposta em JSON) | `Assistant/AssistantModel.cs` |
@@ -16,7 +16,7 @@ superadministrador (todas as rotas exigem `config.edit`; o perfil das atendentes
 | Avaliação da resposta pelo chat (`POST /device/assistant/feedback`) | `Api/AssistantEndpoints.cs` |
 | Mapa (Canvas 2D, sem biblioteca) | `wwwroot/central/neural/mapa.js` |
 | Telas | `wwwroot/central/neural/index.html`, `neural.css`, `neural.js` |
-| Testes | `tests/server/Pontual.Server.Tests/Api/NeuralTests.cs` |
+| Testes | `backend/tests/Pontual.Server.Tests/Api/NeuralTests.cs` |
 
 ## Dados
 
@@ -139,13 +139,13 @@ a auditoria registra a alteração. O texto de referência está em `docs/MANUAL
 A Central roda como SISTEMA; a troca só aceita pacote **assinado** (mesma chave e esquema do Terminal,
 texto assinado `Central do TI|versão|sha256`, versão só sobe).
 
-Uma vez, como administrador: `src\installer\Instalar-Atualizador-Central.ps1` (instala o atualizador em
+Uma vez, como administrador: `deploy\Instalar-Atualizador-Central.ps1` (instala o atualizador em
 Arquivos de Programas, recria a tarefa "Atualizar a Central do TI" como SISTEMA e tira a gravação de
 usuários de `dist\Central-do-TI`, exceto `wwwroot\baixar`).
 
 Cada publicação (sem administrador):
 
-1. `powershell -ExecutionPolicy Bypass -File src\installer\gerar-pacote-central.ps1` (publica e assina em `dist\_central-nova`)
+1. `powershell -ExecutionPolicy Bypass -File deploy\gerar-pacote-central.ps1` (publica e assina em `dist\_central-nova`)
 2. `schtasks /Run /TN "Atualizar a Central do TI"` (ou `dist\Atualizar a Central.cmd`). Cópia de segurança em
    `ProgramData\Pontual\Central\backup-central-<data>`; registro em
    `Arquivos de Programas\Pontual\Atualizador da Central\atualizacao.log`.

@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Central Geral da Pontual</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: documento de projeto para o dono, a chefe e o Erick lerem e decidirem
+   IDEA planta de arquitetura: uma estrutura central e as alas que se apoiam nela
+   PICTURE a planta das centrais: Central Geral no alto, três centrais ligadas por API, e o que cada uma atende
+   COLOUR branco, preto, planos de concreto #d8d8d4, amarelo de obra só na Central Geral
+   TYPE Hanken Grotesk 600 nos títulos + Hanken Grotesk no texto
+   LAYOUT título no canto, planta larga embaixo; no celular tudo empilha: título, planta, texto */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#1a1a19);--ink:light-dark(#111111,#ecebe6);--mute:light-dark(#55554f,#a9a8a1);--plane:light-dark(#d8d8d4,#2b2b29);--plane2:light-dark(#eeeeeb,#232322);--rule:light-dark(#111111,#ecebe6);--hair:light-dark(#c4c4bf,#3d3d3a);--yel:#ffe600;--yink:#111111}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 "Hanken Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-weight:600;letter-spacing:-.02em;line-height:1.08;text-wrap:balance;margin:0}
+h1{font-size:clamp(34px,5vw,52px)}
+h2{font-size:clamp(26px,3.2vw,36px);margin-bottom:14px}
+h3{font-size:20px;margin-bottom:6px}
+p{margin:0 0 12px;max-width:70ch}
+ul{margin:0 0 12px;padding-left:20px;max-width:70ch}
+li{margin-bottom:5px}
+.lead{font-size:19px;max-width:62ch;margin-top:14px}
+.small{font-size:14px;color:var(--mute)}
+nav.scroll{display:flex;gap:6px;overflow-x:auto;padding:10px max(5vw,16px);border-block:1px solid var(--hair);background:var(--bg)}
+nav.scroll a{flex:none;color:var(--ink);text-decoration:none;font-size:15px;padding:8px 12px;border-radius:4px}
+nav.scroll a:hover,nav.scroll a:focus-visible{background:var(--plane)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+.top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:24px;align-items:end;margin-bottom:28px}
+.stamp{border:1px solid var(--rule);padding:10px 14px;font-size:14px;line-height:1.45}
+.stamp b{display:block;font-size:15px}
+/* planta */
+.plan{background:var(--plane2);border:1px solid var(--hair);padding:clamp(16px,3vw,32px)}
+.hub{background:var(--yel);color:var(--yink);padding:clamp(18px,3vw,28px);display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px;box-shadow:6px 6px 0 #111}
+.hub h3{font-size:clamp(22px,2.6vw,30px)}
+.hub ul{margin:0;padding-left:18px}
+.hub li{margin-bottom:3px}
+.hub .src{border-top:1px solid #111;margin-top:12px;padding-top:8px;font-size:14px}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(12px,2vw,24px)}
+.col{display:flex;flex-direction:column;align-items:stretch}
+.wire{height:64px;margin:0 auto;border-left:3px solid var(--rule);position:relative}
+.wire span{position:absolute;left:10px;top:50%;transform:translateY(-50%);font-size:13px;font-weight:600;white-space:nowrap;background:var(--plane2);padding:0 4px}
+.node{background:var(--bg);border:2px solid var(--rule);padding:16px;flex:1}
+.node h3{font-size:19px}
+.node .tag{display:inline-block;font-size:13px;padding:2px 8px;border-radius:3px;background:var(--plane);margin-bottom:8px}
+.node .tag.new{background:var(--ink);color:var(--bg)}
+.node p{font-size:15px;margin:0}
+.end{margin-top:10px;font-size:14px;border-top:1px dashed var(--mute);padding-top:8px;color:var(--mute)}
+@media(max-width:760px){.hub{grid-template-columns:minmax(0,1fr)}.cols{grid-template-columns:minmax(0,1fr)}.wire{height:40px}.top{grid-template-columns:minmax(0,1fr)}}
+/* seções */
+.sec{border-top:3px solid var(--rule)}
+.sec.alt{background:var(--plane2)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px)}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr)}}
+.box{border:1px solid var(--hair);background:var(--bg);padding:18px}
+.box.dark{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.box h3{font-size:18px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px;margin:6px 0 14px}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--hair)}
+th{font-weight:600;border-bottom:2px solid var(--rule)}
+td:first-child{font-weight:600}
+code{font-size:14px;background:var(--plane);padding:1px 5px;border-radius:3px;overflow-wrap:anywhere}
+/* caminho da conversa */
+.route{list-style:none;padding:0;margin:8px 0 0;max-width:none;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0}
+.route li{position:relative;padding:44px 12px 0 0;margin:0;font-size:15px}
+.route li::before{content:"";position:absolute;left:0;right:0;top:14px;border-top:3px solid var(--rule)}
+.route li::after{content:"";position:absolute;left:0;top:5px;width:20px;height:20px;border-radius:50%;background:var(--bg);border:3px solid var(--rule)}
+.route li.hot::after{background:var(--yel)}
+.route li:last-child::before{right:auto;width:20px}
+.route b{display:block;font-size:16px;margin-bottom:2px}
+@media(max-width:900px){.route{grid-template-columns:minmax(0,1fr)}.route li{padding:0 0 18px 40px}.route li::before{left:9px;right:auto;top:20px;bottom:0;border-top:0;border-left:3px solid var(--rule)}.route li:last-child::before{display:none}.route li::after{top:0}}
+/* etapas */
+.steps{display:grid;gap:0}
+.step{display:grid;grid-template-columns:9.5em minmax(0,1fr) minmax(0,15em);gap:20px;padding:20px 0;border-bottom:1px solid var(--hair)}
+.step .n{font-size:15px;font-weight:600}
+.step .n big{display:block;font-size:30px;line-height:1.05;letter-spacing:-.02em}
+.step .ok{font-size:14px;border-left:3px solid var(--rule);padding-left:12px}
+.step .ok b{display:block}
+.step ul{margin-bottom:0}
+@media(max-width:820px){.step{grid-template-columns:minmax(0,1fr);gap:8px}}
+.q{counter-reset:q;list-style:none;padding:0;max-width:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(16em,1fr));gap:14px}
+.q li{border:1px solid var(--hair);background:var(--bg);padding:16px;margin:0}
+.q b{display:block;margin-bottom:4px}
+footer{font-size:14px;color:var(--mute)}
+@media(max-width:600px){table{font-size:13.5px}th,td{padding:6px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--hair)}.stack td{display:block;border:0;padding:3px 0}.stack td::before{content:attr(data-l);display:block;font-size:13px;color:var(--mute);font-weight:500}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap">
+  <div class="top">
+   <div>
+    <h1>Central Geral da Pontual</h1>
+    <p class="lead">A Central Neural deixa de morar dentro da Central do TI e vira a Central Geral: o lugar onde fica a IA Pontual e tudo o que ela sabe. Cada central (TI, Rede Social, RH) passa a ser um sistema separado que pede o que precisa à Central Geral por API. A primeira central nova é a de Rede Social, que atende no Instagram, no Messenger e no TikTok com o conhecimento das atendentes.</p>
+   </div>
+   <div class="stamp"><b>Projeto em estruturação</b>Ideia de 03/12/2026. Nada foi programado ainda: esta página é o desenho para decidir.</div>
+  </div>
+
+  <div class="plan" aria-label="Planta das centrais">
+   <div class="hub">
+    <div>
+     <h3>Central Geral (Central Neural)</h3>
+     <p style="margin:6px 0 0">A base de todas as outras. Programa próprio, com porta própria.</p>
+     <div class="src">Lê o CRM, o Nexus e o SIAPE. Nenhuma outra central lê o banco dela.</div>
+    </div>
+    <ul>
+     <li>IA Pontual e manual de comunicação</li>
+     <li>Base de conhecimento, exemplos reais e jeito de cada atendente</li>
+     <li>Convênios, roteiros e ranking</li>
+     <li>Agentes de IA: CRM, funil, clientes perdidos, RH</li>
+     <li>Login único de todas as centrais</li>
+     <li>Controle do gasto da IA por central</li>
+    </ul>
+   </div>
+   <div class="cols">
+    <div class="col">
+     <div class="wire"><span>API</span></div>
+     <div class="node"><span class="tag">Já existe</span><h3>Central do TI</h3><p>Computadores, Terminal, bloqueio, tela ao vivo, gravação, notas, papel de parede, celulares.</p></div>
+     <div class="end">Atende os Terminais e celulares das atendentes, na porta 5080 de sempre.</div>
+    </div>
+    <div class="col">
+     <div class="wire"><span>API</span></div>
+     <div class="node"><span class="tag new">Nova</span><h3>Central de Rede Social</h3><p>Caixa de entrada única, IA conversando no jeito da Pontual, ficha do que cada cliente quer.</p></div>
+     <div class="end">Atende Instagram, Messenger e TikTok.</div>
+    </div>
+    <div class="col">
+     <div class="wire"><span>API</span></div>
+     <div class="node"><span class="tag">Já existe (Erick)</span><h3>Central de RH</h3><p>Candidatas, entrevistas, testes e simulações. Já fala com a IA só por API.</p></div>
+     <div class="end">Atende o painel do RH e o portal da candidata.</div>
+    </div>
+   </div>
+  </div>
+ </div>
+</header>
+
+<nav class="scroll" aria-label="Seções">
+ <a href="#hoje">Hoje e depois</a>
+ <a href="#geral">Central Geral</a>
+ <a href="#ti">Central do TI</a>
+ <a href="#social">Rede Social</a>
+ <a href="#rh">Central de RH</a>
+ <a href="#regras">Regras comuns</a>
+ <a href="#etapas">Passo a passo</a>
+ <a href="#decidir">Para decidir</a>
+</nav>
+
+<section id="hoje" class="band sec">
+ <div class="wrap">
+  <h2>Hoje é um programa só; depois, uma base e várias centrais</h2>
+  <div class="two">
+   <div class="box">
+    <h3>Como está hoje</h3>
+    <ul>
+     <li>Um único programa no computador da Central (192.168.0.128, porta 5080) faz tudo: Central do TI, Central Neural, Agente de RH, CRM, Nexus e SIAPE.</li>
+     <li>Um banco de dados só (Postgres <code>pontual</code>), com o RH já separado no seu próprio espaço.</li>
+     <li>Se o programa cai ou precisa de atualização, tudo para junto: os Terminais, a IA e o painel.</li>
+     <li>Uma central nova (como a de Rede Social) teria que entrar dentro desse mesmo programa e deixá-lo cada vez maior.</li>
+    </ul>
+   </div>
+   <div class="box dark">
+    <h3>Como fica</h3>
+    <ul>
+     <li>Cada central é um programa separado, com porta própria, rodando como serviço do Windows no mesmo computador da Central.</li>
+     <li>A Central Geral guarda a IA e o conhecimento. As outras centrais só pedem a ela, por API, com uma chave própria.</li>
+     <li>Cada central tem o seu espaço no banco (neural, ti, social, rh), com um usuário que não enxerga o espaço das outras, como já foi feito no RH.</li>
+     <li>Uma central pode ser atualizada ou reiniciada sem derrubar as outras.</li>
+    </ul>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section id="geral" class="band sec alt">
+ <div class="wrap">
+  <h2>Central Geral: a única que conhece a IA, e todas passam por ela</h2>
+  <div class="two">
+   <div>
+    <p>A Central Geral é a Central Neural de hoje, tirada de dentro da Central do TI. Tudo o que é inteligência fica nela: o que a IA sabe, como cada atendente atende, os agentes que respondem no CRM e as ligações com o CRM, o Nexus e o SIAPE.</p>
+    <p>As outras centrais não têm IA própria nem base de conhecimento própria. Elas mandam a pergunta e o contexto (quem pergunta, de qual canal, a conversa) e recebem a resposta pronta. Assim, tudo o que a Pontual ensina à IA vale ao mesmo tempo no Terminal, nas redes sociais e no RH.</p>
+    <h3>Três funções novas</h3>
+    <ul>
+     <li><b>Login único.</b> A pessoa entra uma vez e a Central Geral diz a todas as centrais quem ela é e o que pode ver (admin, superadmin, atendente).</li>
+     <li><b>Gasto por central.</b> Cada central usa uma chave própria, então dá para ver quanto o TI, a Rede Social e o RH gastam de saldo da IA e pôr um teto em cada uma.</li>
+     <li><b>Painel geral.</b> Uma tela que mostra se cada central está no ar, a versão e o gasto do dia.</li>
+    </ul>
+    <p class="small">O acesso ao painel da Central Neural continua só para admin e superadmin.</p>
+   </div>
+   <div>
+    <h3>O cardápio da API (o que as centrais podem pedir)</h3>
+    <div class="scroll">
+     <table class="stack">
+      <thead><tr><th>Pedido</th><th>Para que serve</th><th>Quem usa</th></tr></thead>
+      <tbody>
+       <tr><td>Responder conversa</td><td>Manda a conversa e o canal; volta a resposta no jeito da Pontual, com a confiança e se deve passar para uma pessoa</td><td>TI, Rede Social</td></tr>
+       <tr><td>Descobrir a intenção</td><td>Lê a conversa e diz o que o cliente quer e qual o convênio</td><td>Rede Social, TI</td></tr>
+       <tr><td>Montar a ficha</td><td>Resume o cliente: nome, convênio, o que quer, contato, urgência</td><td>Rede Social</td></tr>
+       <tr><td>Buscar no conhecimento</td><td>Busca na base, nos roteiros e nos exemplos reais</td><td>Todas</td></tr>
+       <tr><td>Convênios e roteiros</td><td>Lista de convênios, roteiros e ranking</td><td>Todas</td></tr>
+       <tr><td>Registrar conversa</td><td>Entrega conversas para a análise diária e o aprendizado</td><td>TI, Rede Social</td></tr>
+       <tr><td>Avaliar e persona</td><td>O que o RH já usa hoje: avaliações, persona, personas de cliente, currículo</td><td>RH</td></tr>
+       <tr><td>Quem sou eu</td><td>Confere o login e devolve o papel da pessoa</td><td>Todas</td></tr>
+       <tr><td>Gasto</td><td>Quanto a central já gastou no dia e no mês</td><td>Todas</td></tr>
+      </tbody>
+     </table>
+    </div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section id="ti" class="band sec">
+ <div class="wrap">
+  <h2>Central do TI: continua no mesmo endereço e não precisa de Terminal novo</h2>
+  <div class="two">
+   <div>
+    <p>A Central do TI fica com o que é cuidar dos computadores e das pessoas no dia a dia. Ela deixa de ter a IA dentro dela e passa a pedir à Central Geral.</p>
+    <h3>O que fica na Central do TI</h3>
+    <ul>
+     <li>Computadores, Terminal, bloqueio do Windows e botão Atualizar</li>
+     <li>Tela ao vivo, controle da tela, gravação e recorte</li>
+     <li>Notas adesivas, papel de parede, modo leve, cofre de senhas</li>
+     <li>Navegadores, sites e aplicativos liberados ou bloqueados</li>
+     <li>Celular compartilhado, "Chamou o TI" e avisos</li>
+    </ul>
+   </div>
+   <div>
+    <div class="box">
+     <h3>Dois cuidados que evitam reinstalar tudo</h3>
+     <ul>
+      <li><b>A porta 5080 não muda.</b> Todos os Terminais e celulares apontam para 192.168.0.128:5080. A Central do TI continua lá, e a Central Geral ganha outra porta (sugestão: 5090).</li>
+      <li><b>O Terminal não muda.</b> O assistente do Terminal continua perguntando à Central do TI, e ela repassa para a Central Geral por dentro do computador. Para a atendente, nada muda.</li>
+     </ul>
+    </div>
+    <p class="small" style="margin-top:12px">O que a Central do TI pede à Central Geral: as respostas do assistente (com a tela e o WhatsApp aberto, como hoje), o registro das conversas para o aprendizado e o login das pessoas. A Central Geral não chama a Central do TI: quem pede sempre manda junto qual computador e qual atendente.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section id="social" class="band sec alt">
+ <div class="wrap">
+  <h2>Central de Rede Social: a IA conversa até descobrir o que o cliente quer</h2>
+  <p>Um sistema novo, feito já separado desde o primeiro dia. Ele recebe as mensagens das redes sociais e pede à Central Geral para responder como as atendentes da Pontual responderiam. Quando a conversa mostra o que o cliente quer, sai uma ficha pronta para alguém fechar a venda.</p>
+
+  <h3 style="margin-top:22px">O caminho de uma conversa</h3>
+  <ol class="route">
+   <li><b>Chega</b>O cliente manda mensagem no Instagram, no Messenger ou no TikTok.</li>
+   <li><b>Entra</b>A Central de Rede Social recebe e põe na caixa de entrada, separada por canal.</li>
+   <li class="hot"><b>Pergunta</b>Ela pede à Central Geral a resposta no jeito da Pontual, com convênios e roteiros.</li>
+   <li><b>Conversa</b>A IA conduz até saber convênio, o que o cliente quer e como falar com ele.</li>
+   <li><b>Ficha</b>Sai a ficha do cliente. Se a IA não souber, passa para uma pessoa.</li>
+   <li><b>Entrega</b>A ficha vai para quem fecha: CRM, WhatsApp da atendente ou fila (a decidir).</li>
+  </ol>
+
+  <div class="two" style="margin-top:28px">
+   <div>
+    <h3>A ficha do cliente</h3>
+    <ul>
+     <li>Nome e canal de onde veio</li>
+     <li>Convênio: INSS, SIAPE, Forças, CLT, FGTS, governos, prefeituras</li>
+     <li>O que quer: empréstimo novo, portabilidade, cartão, refinanciamento ou só uma dúvida</li>
+     <li>Telefone ou WhatsApp para a atendente continuar</li>
+     <li>Urgência e um resumo da conversa em duas linhas</li>
+    </ul>
+    <h3>O que a tela tem</h3>
+    <ul>
+     <li>Caixa de entrada única, com filtro por canal e por situação</li>
+     <li>Botão "Assumir conversa": pausa a IA e deixa uma pessoa responder</li>
+     <li>Modo de aprovação: a IA escreve e a pessoa aprova com um clique</li>
+     <li>Números: quantos chegaram por canal, quantos viraram ficha e quantos viraram venda</li>
+    </ul>
+   </div>
+   <div>
+    <h3>Os canais</h3>
+    <div class="scroll">
+     <table class="stack">
+      <thead><tr><th>Canal</th><th>O que precisa</th><th>Situação</th></tr></thead>
+      <tbody>
+       <tr><td>Messenger</td><td>Página do Facebook da Pontual e um app da Meta aprovado</td><td>Caminho conhecido; entra primeiro</td></tr>
+       <tr><td>Instagram</td><td>Conta profissional do Instagram e o mesmo app da Meta</td><td>Caminho conhecido; entra junto com o Messenger</td></tr>
+       <tr><td>TikTok</td><td>Conta de empresa e acesso à API de mensagens do TikTok</td><td>A confirmar: essa API é bem mais fechada e pode não estar liberada para a Pontual no Brasil</td></tr>
+      </tbody>
+     </table>
+    </div>
+    <div class="box">
+     <h3>Cuidados das redes</h3>
+     <ul>
+      <li><b>Endereço na internet.</b> A Meta só entrega mensagens num endereço público com HTTPS. Abre-se só a porta de entrada das mensagens, por um túnel seguro. A Central nunca fica aberta inteira.</li>
+      <li><b>Regra das 24 horas.</b> No Instagram e no Messenger, a resposta livre vale até 24h depois da última mensagem do cliente. Depois disso a conversa tem que seguir pelo WhatsApp.</li>
+      <li><b>Sempre ter saída para uma pessoa.</b> A Meta pede, e combina com a regra da Pontual de que nada fecha sozinho.</li>
+      <li><b>LGPD.</b> CPF e dados do cliente ficam no espaço da Central de Rede Social, com acesso controlado.</li>
+     </ul>
+    </div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section id="rh" class="band sec">
+ <div class="wrap">
+  <h2>Central de RH: já funciona do jeito novo e serve de modelo</h2>
+  <div class="two">
+   <div>
+    <p>A Central de RH do Erick já é um sistema separado (Node com TypeScript) que fala com a IA só por API. Ela é a prova de que o desenho funciona: as outras centrais vão seguir o mesmo molde.</p>
+    <ul>
+     <li>O Agente de RH (persona, avaliações, personas de cliente, leitura de currículo) continua dentro da Central Geral.</li>
+     <li>A Central de RH guarda candidatas, entrevistas, notas e decisões no espaço <code>rh</code> do banco, que a Central Geral não enxerga.</li>
+     <li>Mão única: o RH pergunta à Central Geral; a Central Geral nunca chama o RH nem aprende com dados de candidatas.</li>
+    </ul>
+   </div>
+   <div class="box">
+    <h3>O que muda para o RH</h3>
+    <ul>
+     <li>Quando a Central Geral sair para a porta própria, o Erick só troca o endereço da Central Neural no arquivo de configuração dele.</li>
+     <li>A chave de API e o cofre de tokens do RH viram o modelo das chaves da Rede Social e do TI.</li>
+     <li>No futuro, o login do RH passa pelo login único da Central Geral.</li>
+    </ul>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section id="regras" class="band sec alt">
+ <div class="wrap">
+  <h2>Regras que valem para todas as centrais</h2>
+  <div class="scroll">
+   <table class="stack">
+    <thead><tr><th>Regra</th><th>Na prática</th></tr></thead>
+    <tbody>
+     <tr><td>Só por API</td><td>Nenhuma central lê o banco de outra. Tudo passa por pedidos à Central Geral.</td></tr>
+     <tr><td>Chave por central</td><td>Cada central tem uma chave própria, que pode ser trocada ou cortada sem afetar as outras.</td></tr>
+     <tr><td>A Geral não chama ninguém</td><td>As centrais pedem; a Central Geral responde. Quem pede manda junto quem é e de onde vem.</td></tr>
+     <tr><td>Espaço separado no banco</td><td>Mesmo Postgres, espaços neural, ti, social e rh, cada um com usuário próprio.</td></tr>
+     <tr><td>Nada fecha sozinho</td><td>A IA conversa, sugere e monta a ficha. Fechar venda, contratar ou bloquear é decisão de uma pessoa.</td></tr>
+     <tr><td>Conhecimento com aprovação</td><td>Nada vira conhecimento da IA sem alguém aprovar, venha de onde vier.</td></tr>
+     <tr><td>Tudo registrado</td><td>Cada pedido fica anotado: qual central, quem, quando e quanto gastou.</td></tr>
+     <tr><td>Roda como serviço</td><td>Cada central é um serviço do Windows. Criar cada serviço novo exige o administrador uma vez.</td></tr>
+    </tbody>
+   </table>
+  </div>
+ </div>
+</section>
+
+<section id="etapas" class="band sec">
+ <div class="wrap">
+  <h2>Passo a passo: primeiro separar a base, depois construir em cima</h2>
+  <p>Cada etapa só começa quando a anterior estiver pronta e aprovada. Tudo passa antes pela homologação e só depois vai para a produção, com backup.</p>
+  <div class="steps">
+   <div class="step">
+    <div class="n">Etapa 0<big>Decidir e abrir as contas</big></div>
+    <ul>
+     <li>Responder as perguntas do fim desta página.</li>
+     <li>Conferir se a Pontual tem Página do Facebook, Instagram profissional e conta de empresa no TikTok.</li>
+     <li>Criar o app na Meta e pedir a revisão das permissões de mensagem.</li>
+     <li>Confirmar se o TikTok libera a API de mensagens para a Pontual.</li>
+    </ul>
+    <div class="ok"><b>Pronto quando</b>As decisões estão escritas e as contas existem.</div>
+   </div>
+   <div class="step">
+    <div class="n">Etapa 1<big>Escrever o cardápio da API</big></div>
+    <ul>
+     <li>Documentar cada pedido da tabela da Central Geral: o que entra, o que sai, os erros.</li>
+     <li>Criar as chaves por central, no molde da chave do RH.</li>
+     <li>Começar a contar o gasto da IA por central.</li>
+    </ul>
+    <div class="ok"><b>Pronto quando</b>O documento existe e o painel mostra o gasto separado por central.</div>
+   </div>
+   <div class="step">
+    <div class="n">Etapa 2<big>Tirar a Central Neural de dentro</big></div>
+    <ul>
+     <li>Criar o programa da Central Geral, na porta 5090, com o seu espaço no banco.</li>
+     <li>Mudar a Central do TI para pedir tudo à Central Geral por API.</li>
+     <li>Testar na homologação com a estrutura real da base.</li>
+     <li>Publicar na produção num horário calmo, com backup e caminho de volta.</li>
+    </ul>
+    <div class="ok"><b>Pronto quando</b>As atendentes usam o assistente sem notar diferença e o Terminal não precisou de versão nova.</div>
+   </div>
+   <div class="step">
+    <div class="n">Etapa 3<big>Login único e painel geral</big></div>
+    <ul>
+     <li>A Central Geral passa a ser quem confere o login de todas as centrais.</li>
+     <li>Painel com a situação de cada central: no ar, versão e gasto do dia.</li>
+     <li>Avisar o Erick para trocar o endereço da Central Neural no RH.</li>
+    </ul>
+    <div class="ok"><b>Pronto quando</b>Uma pessoa entra uma vez e abre a Central do TI e a Central Neural sem novo login.</div>
+   </div>
+   <div class="step">
+    <div class="n">Etapa 4<big>Rede Social: Messenger e Instagram com aprovação</big></div>
+    <ul>
+     <li>Criar o programa da Central de Rede Social, separado, com seu espaço no banco.</li>
+     <li>Abrir só a porta de entrada das mensagens por um túnel seguro.</li>
+     <li>Caixa de entrada, "Assumir conversa" e a IA sugerindo respostas que uma pessoa aprova.</li>
+    </ul>
+    <div class="ok"><b>Pronto quando</b>Mensagens reais chegam, a IA sugere e uma pessoa aprova cada resposta.</div>
+   </div>
+   <div class="step">
+    <div class="n">Etapa 5<big>Ficha do cliente e entrega</big></div>
+    <ul>
+     <li>A IA monta a ficha quando descobre o que o cliente quer.</li>
+     <li>A ficha vai para o destino escolhido na Etapa 0: CRM, WhatsApp da atendente ou fila.</li>
+     <li>Números de quantos viraram ficha e quantos viraram venda.</li>
+    </ul>
+    <div class="ok"><b>Pronto quando</b>Uma ficha sai da rede social e chega a quem vai fechar, sem copiar e colar.</div>
+   </div>
+   <div class="step">
+    <div class="n">Etapa 6<big>IA respondendo sozinha onde é seguro</big></div>
+    <ul>
+     <li>Liberar a resposta automática só nos assuntos em que a IA acertou durante a aprovação.</li>
+     <li>O que ela não souber, ou com pouca confiança, continua indo para uma pessoa.</li>
+    </ul>
+    <div class="ok"><b>Pronto quando</b>A taxa de acerto aprovada pelo dono foi atingida em cada assunto liberado.</div>
+   </div>
+   <div class="step">
+    <div class="n">Etapa 7<big>TikTok</big></div>
+    <ul>
+     <li>Ligar o TikTok se o acesso foi confirmado na Etapa 0. Se não houver API de mensagens, ver comentários e anúncios de captação.</li>
+    </ul>
+    <div class="ok"><b>Pronto quando</b>As conversas do TikTok entram na mesma caixa de entrada.</div>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section id="decidir" class="band sec alt">
+ <div class="wrap">
+  <h2>Perguntas que mudam o desenho</h2>
+  <ol class="q">
+   <li><b>Para onde vai a ficha?</b>Depois que a IA descobre o que o cliente quer: lead no CRM, WhatsApp de uma atendente ou fila dentro da Central de Rede Social?</li>
+   <li><b>A IA começa sozinha?</b>Já responde direto desde o início, ou primeiro só sugere e uma pessoa aprova (o recomendado)?</li>
+   <li><b>Quem usa a Central de Rede Social?</b>Só admin, ou as atendentes também, para assumir conversas?</li>
+   <li><b>As contas existem?</b>Página do Facebook, Instagram profissional e conta de empresa no TikTok da Pontual.</li>
+   <li><b>Porta da Central Geral</b>A sugestão é 5090, deixando a Central do TI na 5080 de sempre.</li>
+  </ol>
+ </div>
+</section>
+
+<footer class="band">
+ <div class="wrap">Central Geral da Pontual: estrutura do projeto, 03/12/2026. Nenhuma parte foi implementada; as etapas esperam o aval do dono.</div>
+</footer>
+
+</body>
+</html>
